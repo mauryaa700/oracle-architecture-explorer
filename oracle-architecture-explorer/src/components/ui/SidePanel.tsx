@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { componentById } from '../../data/components'
-import { scenarioById } from '../../data/scenarios'
+import { getModule } from '../../modules/active'
+import { useModule } from '../../modules/useModule'
 import { getActiveSteps, getCurrentStep, useExplorerStore } from '../../store/useExplorerStore'
 import type { OracleComponent, Scenario, ScenarioStep } from '../../types'
+import { DbaSnippets } from './DbaSnippets'
 import { ChevronIcon, CloseIcon } from './icons'
+import { OracleBridgePanel } from './OracleBridgePanel'
+import { VersionBadge } from './VersionBadge'
 import { Playground } from './Playground'
 import { QuizPanel } from './QuizPanel'
 import { ResultTable } from './ResultTable'
 
-const LAYER_LABEL = { client: 'Client layer', instance: 'Instance layer', storage: 'Storage layer' } as const
 const FAMILY_BADGE: Record<OracleComponent['family'], string> = {
   memory: 'bg-blue-500/20 text-blue-300 border-blue-400/30',
   process: 'bg-orange-500/20 text-orange-300 border-orange-400/30',
@@ -34,6 +36,7 @@ export function SidePanel() {
   const total = useExplorerStore((s) => getActiveSteps(s).length)
   const togglePanel = useExplorerStore((s) => s.togglePanel)
   const quizOpen = useExplorerStore((s) => s.quizOpen)
+  const { scenarioById, componentById, text } = useModule()
   const scenario = scenarioById[scenarioId]
   const component = selectedId ? componentById[selectedId] : null
 
@@ -80,7 +83,7 @@ export function SidePanel() {
         ) : (
           <ScenarioIntro scenario={scenario} />
         )}
-        {component ? <ComponentDetails key={component.id} component={component} /> : <InspectHint />}
+        {component ? <ComponentDetails key={component.id} component={component} /> : <InspectHint text={text.inspectHint} />}
       </div>
     </aside>
   )
@@ -97,10 +100,11 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 function SqlBox({ sql: example }: { sql: string }) {
   const custom = useExplorerStore((s) => s.customSql)
+  const prompt = useModule().sql.prompt
   const sql = custom ?? example
   return (
-    <pre className="overflow-x-auto rounded-md border border-white/10 bg-black/50 px-3 py-2 font-mono text-xs text-sky-200">
-      <span className="text-slate-500">SQL&gt; </span>
+    <pre className="overflow-x-auto whitespace-pre-wrap rounded-md border border-white/10 bg-black/50 px-3 py-2 font-mono text-xs text-sky-200">
+      <span className="text-slate-500">{prompt} </span>
       {sql}
     </pre>
   )
@@ -109,14 +113,16 @@ function SqlBox({ sql: example }: { sql: string }) {
 function ScenarioIntro({ scenario }: { scenario: Scenario }) {
   return (
     <div className="space-y-3 rounded-lg border border-sky-400/25 bg-sky-500/[0.07] p-4">
-      <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-300">Scenario</div>
+      <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-sky-300">
+        Scenario {scenario.since && <VersionBadge tag={scenario.since} />}
+      </div>
       <h2 className="text-lg font-semibold text-white">{scenario.title}</h2>
       <p className="text-sm leading-relaxed text-slate-300">{scenario.summary}</p>
       <SqlBox sql={scenario.sqlExample} />
       <p className="text-xs text-slate-400">
-        Press <b className="text-slate-200">Play</b> (or Space) to watch it step by step, or use the switches under the 3D view to try the soft parse and
-        cache hit branches.
+        Press <b className="text-slate-200">Play</b> (or Space) to watch it step by step, or {getModule().text.scenarioHint}
       </p>
+      {scenario.oracle && <OracleBridgePanel bridge={scenario.oracle} />}
       <QuizButton />
     </div>
   )
@@ -128,6 +134,7 @@ function StepCard({ scenario, step, index, total }: { scenario: Scenario; step: 
       <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-sky-300">
         Step {index + 1} of {total}
         {step.branchLabel && <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] text-amber-300">{step.branchLabel}</span>}
+        {step.since && <VersionBadge tag={step.since} />}
       </div>
       <h2 className="text-base font-semibold leading-snug text-white">{step.title}</h2>
       <p className="text-sm leading-relaxed text-slate-200">{step.explanation}</p>
@@ -147,6 +154,14 @@ function StepCard({ scenario, step, index, total }: { scenario: Scenario; step: 
           <p className="text-[13px] leading-relaxed text-slate-200">{step.whyItMatters}</p>
         </div>
       )}
+      {step.dba && step.dba.length > 0 && (
+        <div className="space-y-1.5">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-300">DBA view</div>
+          <DbaSnippets snippets={step.dba} />
+        </div>
+      )}
+      {step.oracle && <OracleBridgePanel bridge={step.oracle} />}
+      <VerifyNote text={step.verify} />
       <SqlBox sql={scenario.sqlExample} />
       {step.showResult && scenario.result && (
         <div className="space-y-1.5">
@@ -181,7 +196,7 @@ function QuizButton({ prominent = false }: { prominent?: boolean }) {
 }
 
 function ComponentChip({ id }: { id: string }) {
-  const c = componentById[id]
+  const c = getModule().componentById[id]
   if (!c) return null
   return (
     <button
@@ -197,11 +212,16 @@ function ComponentChip({ id }: { id: string }) {
   )
 }
 
-function InspectHint() {
+function InspectHint({ text }: { text: string }) {
+  return <div className="rounded-lg border border-dashed border-white/15 p-4 text-sm text-slate-400">{text}</div>
+}
+
+/** Reviewer notes from the data files (`verify`), only shown in development builds. */
+function VerifyNote({ text }: { text?: string }) {
+  if (!text || !import.meta.env.DEV) return null
   return (
-    <div className="rounded-lg border border-dashed border-white/15 p-4 text-sm text-slate-400">
-      Click any component in the 3D view (or its label) to see what it does, what it contains, related init parameters and a common interview
-      question.
+    <div className="rounded border border-yellow-400/40 bg-yellow-400/10 px-2 py-1 font-mono text-[10px] text-yellow-200">
+      VERIFY: {text}
     </div>
   )
 }
@@ -209,6 +229,7 @@ function InspectHint() {
 function ComponentDetails({ component }: { component: OracleComponent }) {
   const [showAnswer, setShowAnswer] = useState(false)
   const select = useExplorerStore((s) => s.select)
+  const { layerNames, text } = useModule()
   const ref = useRef<HTMLDivElement>(null)
   // Bring the details into view when a new component is selected.
   useEffect(() => {
@@ -223,7 +244,8 @@ function ComponentDetails({ component }: { component: OracleComponent }) {
             <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${FAMILY_BADGE[component.family]}`}>
               {FAMILY_LABEL[component.family]}
             </span>
-            <span className="rounded border border-white/10 px-1.5 py-0.5 text-[10px] uppercase text-slate-400">{LAYER_LABEL[component.layer]}</span>
+            <span className="rounded border border-white/10 px-1.5 py-0.5 text-[10px] uppercase text-slate-400">{layerNames[component.layer]}</span>
+            {component.since && <VersionBadge tag={component.since} />}
           </div>
           <h3 className="text-lg font-semibold text-white" style={{ textShadow: `0 0 18px ${component.color}66` }}>
             {component.name}
@@ -240,9 +262,27 @@ function ComponentDetails({ component }: { component: OracleComponent }) {
         </button>
       </div>
 
-      <Section title="Purpose">
+      {component.plain && (
+        <Section title="In plain words">
+          <p className="text-sm leading-relaxed text-slate-100">{component.plain}</p>
+        </Section>
+      )}
+
+      <Section title={component.plain ? 'How it works' : 'Purpose'}>
         <p className="text-sm leading-relaxed text-slate-200">{component.description}</p>
       </Section>
+
+      {component.drillDown === 'page' && (
+        <button
+          type="button"
+          onClick={() => useExplorerStore.getState().setInspect({ fileId: component.id })}
+          className="w-full rounded-md border border-emerald-400/50 bg-emerald-500/15 px-3 py-2 text-sm font-semibold text-emerald-100 hover:bg-emerald-500/25"
+        >
+          Open an 8 KB page of this file
+        </button>
+      )}
+
+      {component.oracle && <OracleBridgePanel bridge={component.oracle} />}
 
       {component.details.length > 0 && (
         <Section title="What it contains / key facts">
@@ -268,11 +308,16 @@ function ComponentDetails({ component }: { component: OracleComponent }) {
       )}
 
       {component.parameters.length > 0 && (
-        <Section title="Related init parameters">
+        <Section title={text.parametersTitle}>
           <div className="space-y-2">
             {component.parameters.map((p) => (
               <div key={p.name} className="rounded-md border border-white/10 bg-black/30 p-2.5">
-                <div className="font-mono text-xs font-semibold text-amber-200">{p.name}</div>
+                <div className="flex flex-wrap items-center gap-1.5 font-mono text-xs font-semibold text-amber-200">
+                  {p.name}
+                  {p.since && <VersionBadge tag={p.since} />}
+                  {p.default && <span className="font-sans text-[10px] font-normal text-slate-400">default {p.default}</span>}
+                  {p.context && <span className="font-sans text-[10px] font-normal text-slate-500">· context: {p.context}</span>}
+                </div>
                 <div className="mt-0.5 text-xs text-slate-300">{p.description}</div>
                 {p.example && <div className="mt-1 break-all font-mono text-[11px] text-slate-500">{p.example}</div>}
               </div>
@@ -280,6 +325,14 @@ function ComponentDetails({ component }: { component: OracleComponent }) {
           </div>
         </Section>
       )}
+
+      {component.dba && component.dba.length > 0 && (
+        <Section title="DBA view">
+          <DbaSnippets snippets={component.dba} />
+        </Section>
+      )}
+
+      <VerifyNote text={component.verify} />
 
       {component.interviewQuestion && (
         <div className="rounded-lg border border-amber-400/30 bg-amber-400/[0.07] p-3">

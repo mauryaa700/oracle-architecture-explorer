@@ -1,4 +1,4 @@
-import type { CameraTarget, Scenario, ScenarioStep, SimulationOptions } from '../types'
+import type { CameraTarget, Scenario, ScenarioStep, SimulationOptions } from '../../../types'
 
 /**
  * Scenarios are pure data. The animation engine reads a scenario and plays it,
@@ -1133,8 +1133,8 @@ function conditionMatches(condition: ScenarioStep['condition'], options: Simulat
 }
 
 /** Which simulation switches matter for a scenario (only those are shown in the UI). */
-export function optionsUsedBy(scenario: Scenario): (keyof SimulationOptions)[] {
-  const used = new Set<keyof SimulationOptions>()
+export function optionsUsedBy(scenario: Scenario): string[] {
+  const used = new Set<string>()
   for (const step of scenario.steps) {
     if (step.condition === 'cacheHit' || step.condition === 'cacheMiss') used.add('cacheHit')
     if (step.condition === 'softParse' || step.condition === 'hardParse') used.add('softParse')

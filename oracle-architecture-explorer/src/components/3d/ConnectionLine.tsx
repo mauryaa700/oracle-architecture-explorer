@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import * as THREE from 'three'
 import { useFrame } from '@react-three/fiber'
 import { makeCurve, stepUsesPair } from '../../animation/paths'
-import { componentById } from '../../data/components'
+import { getModule } from '../../modules/active'
 import { getAvailability, getCurrentStep, isComponentVisible, useExplorerStore } from '../../store/useExplorerStore'
 import type { Connection } from '../../types'
 
@@ -21,6 +21,7 @@ function Tube({ connection }: { connection: Connection }) {
   const related = useExplorerStore((s) => s.selectedId === from || s.selectedId === to || s.hoveredId === from || s.hoveredId === to)
 
   const geometry = useMemo(() => {
+    const { componentById } = getModule()
     const curve = makeCurve(componentById[from].position, componentById[to].position, arc)
     return new THREE.TubeGeometry(curve, 48, 0.035, 8, false)
   }, [from, to, arc])

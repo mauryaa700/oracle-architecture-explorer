@@ -2,8 +2,11 @@
 
 export type Vec3 = [number, number, number]
 
-/** The three vertical layers of the scene, top to bottom. */
-export type Layer = 'client' | 'instance' | 'storage'
+/**
+ * Vertical layers of the scene, top to bottom. Oracle uses client / instance / storage;
+ * other modules define their own layer ids in their ModulePack.
+ */
+export type Layer = string
 
 /** Colour families: memory = blue, processes = orange, files = green, client = purple. */
 export type ColorFamily = 'memory' | 'process' | 'file' | 'client' | 'container'
@@ -26,6 +29,10 @@ export interface InitParameter {
   name: string
   description: string
   example?: string
+  /** PostgreSQL: default value and pg_settings.context (when a change takes effect). */
+  default?: string
+  context?: 'internal' | 'postmaster' | 'sighup' | 'superuser-backend' | 'backend' | 'superuser' | 'user'
+  since?: VersionTag
 }
 
 export interface InterviewQuestion {
@@ -59,11 +66,74 @@ export interface OracleComponent {
   /** Offset of the floating label from the component position. */
   labelOffset?: Vec3
   /** Only shown when this simulation option is on (and the scenario uses it). */
-  visibleWhen?: keyof SimulationOptions
+  visibleWhen?: string
   /** For online redo log groups: the group number (shows a CURRENT badge). */
   redoGroup?: number
   /** Containers can't be clicked through their mesh (only their label / plate). */
   isContainer?: boolean
+
+  // ── Optional fields used by the PostgreSQL module (Oracle data does not need them) ──
+  /** Plain-language first paragraph, shown before the technical description. */
+  plain?: string
+  /** "DBA view": real catalog SQL, views, settings and wait events. */
+  dba?: DbaSnippet[]
+  /** Version label, e.g. { since: 18 } renders "PG 18+". */
+  since?: VersionTag
+  /** "Coming from Oracle?" mapping. */
+  oracle?: OracleBridge
+  /** Value shown in pg_stat_activity.backend_type for this process. */
+  backendType?: string
+  /** Clicking opens the 8 KB page inspector for this relation file. */
+  drillDown?: 'page'
+  /** For 'grid' components: which buffer grid this is (layout + world-state key). */
+  grid?: GridConfig
+  /** Reviewer note: something to double-check against the docs. */
+  verify?: string
+}
+
+/** Version label for PostgreSQL features. */
+export interface VersionTag {
+  since: number
+  until?: number
+  note?: string
+}
+
+/** The collapsible "Coming from Oracle?" panel. */
+export interface OracleBridge {
+  /** The Oracle concept, e.g. "Undo tablespace". */
+  oracle: string
+  /** The PostgreSQL equivalent, e.g. "No undo: old row versions stay in the heap". */
+  postgres: string
+  explanation: string
+  gotchas?: string[]
+}
+
+/** Real SQL a DBA would run, with the views / settings / wait events it touches. */
+export interface DbaSnippet {
+  title: string
+  sql: string
+  note?: string
+  views?: string[]
+  settings?: string[]
+  waitEvents?: string[]
+  since?: VersionTag
+}
+
+/** Layout of an instanced buffer grid (Oracle buffer cache, PostgreSQL shared_buffers, OS page cache). */
+export interface GridConfig {
+  /** Key into the world state's `buffers` map. */
+  stateKey: string
+  center: Vec3
+  cols: number
+  rows: number
+  levels: number
+  blockSize: number
+  pitch: number
+  /** Index of the block the scenario follows. */
+  targetBlock: number
+  /** Colours: clean buffers and the glow of the followed block. */
+  baseColor?: string
+  emissive?: string
 }
 
 export interface Connection {
@@ -81,15 +151,18 @@ export interface CameraTarget {
   lookAt: Vec3
 }
 
-/** Simulation switches that decide which branch of a scenario is played. */
-export interface SimulationOptions {
-  cacheHit: boolean
-  softParse: boolean
-  archivelog: boolean
-  sharedServer: boolean
-}
+/**
+ * Simulation switches that decide which branch of a scenario is played.
+ * Oracle uses cacheHit / softParse / archivelog / sharedServer; each module
+ * declares its own switches (see ModulePack.options).
+ */
+export type SimulationOptions = Record<string, boolean>
 
-export type StepCondition = 'cacheHit' | 'cacheMiss' | 'softParse' | 'hardParse' | 'archivelog' | 'noarchivelog' | 'sharedServer' | 'dedicatedServer'
+/**
+ * Oracle: 'cacheHit' | 'cacheMiss' | 'softParse' | 'hardParse' | 'archivelog' | 'noarchivelog' | 'sharedServer' | 'dedicatedServer'.
+ * PostgreSQL: an option key, '!key', or several joined with '&' (e.g. '!bufferHit&osCacheHit').
+ */
+export type StepCondition = string
 
 /**
  * State of the scenario's target block in the buffer cache:
@@ -118,6 +191,20 @@ export interface StepEffects {
   /** Components that flash red / stop flashing. */
   alert?: string[]
   clearAlert?: string[]
+  /** State of the followed block in named buffer grids, e.g. { shared: 'loaded', oscache: 'hit' }. */
+  buffers?: Record<string, BlockState>
+  /** HUD counters, e.g. { lsn: '0/3000148', backends: 7 }. */
+  counters?: Record<string, number | string>
+  /** Open the 8 KB page inspector (or close it with null). */
+  zoom?: PageZoom | null
+}
+
+/** Which page / tuple the page inspector shows. */
+export interface PageZoom {
+  /** Component id of the relation file. */
+  fileId: string
+  /** Line pointer of the tuple to open, if any. */
+  lp?: number
 }
 
 /** Live state derived from a scenario's initial state + the effects of played steps. */
@@ -133,6 +220,12 @@ export interface ScenarioWorldState {
   closed: string[]
   /** Ids of components flashing red. */
   alert: string[]
+  /** Followed block per buffer grid. */
+  buffers: Record<string, BlockState>
+  /** HUD counters. */
+  counters: Record<string, number | string>
+  /** Page inspector requested by the current step. */
+  zoom: PageZoom | null
 }
 
 export interface ResultTable {
@@ -168,6 +261,13 @@ export interface ScenarioStep {
   whyItMatters?: string
   /** Show the query result table in the side panel. */
   showResult?: boolean
+  /** Short caption (about 100 characters) for the on-screen captions. Falls back to the title. */
+  caption?: string
+  /** PostgreSQL module: real catalog SQL for this step. */
+  dba?: DbaSnippet[]
+  since?: VersionTag
+  oracle?: OracleBridge
+  verify?: string
 }
 
 export interface Scenario {
@@ -179,4 +279,10 @@ export interface Scenario {
   /** World state before step 1 (e.g. the block is already dirty for COMMIT). */
   initialState?: Partial<ScenarioWorldState>
   steps: ScenarioStep[]
+  /** PostgreSQL module: version label and Oracle mapping for the whole walkthrough. */
+  since?: VersionTag
+  oracle?: OracleBridge
 }
+
+/** The world state a module starts from, before any scenario step (e.g. block cached when cacheHit is on). */
+export type WorldInit = (scenario: Scenario, options: SimulationOptions) => Partial<ScenarioWorldState>

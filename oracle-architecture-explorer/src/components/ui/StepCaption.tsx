@@ -24,7 +24,7 @@ export function StepCaption() {
               {step.branchLabel ? ` · ${step.branchLabel}` : ''}
             </div>
             <div className="text-xs font-medium text-white md:text-sm">{step.title}</div>
-            <div className="hidden text-xs text-slate-300 md:block">→ {step.packetLabel}</div>
+            <div className="hidden text-xs text-slate-300 md:block">{step.caption ?? `→ ${step.packetLabel}`}</div>
           </div>
         </div>
       )}

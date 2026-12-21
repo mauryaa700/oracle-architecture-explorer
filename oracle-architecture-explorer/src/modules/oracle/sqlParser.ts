@@ -4,10 +4,8 @@
  * friendly sanity checks, then maps the statement to a scenario.
  */
 
-export type ParseResult =
-  | { kind: 'empty' }
-  | { kind: 'ok'; scenarioId: string; statementType: string; sql: string; tip?: string }
-  | { kind: 'unsupported'; statementType?: string; message: string }
+import type { ParseResult } from '../types'
+export type { ParseResult }
 
 /** Example statements shown as clickable chips. */
 export const PLAYGROUND_EXAMPLES = [

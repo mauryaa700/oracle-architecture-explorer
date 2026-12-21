@@ -1,4 +1,4 @@
-import type { Vec3 } from '../types'
+import type { Vec3 } from '../../../types'
 
 /** Vertical position of each layer. */
 export const LAYER_Y = {

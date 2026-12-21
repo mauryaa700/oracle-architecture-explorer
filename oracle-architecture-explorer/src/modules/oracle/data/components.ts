@@ -1,4 +1,4 @@
-import type { Connection, OracleComponent } from '../types'
+import type { Connection, OracleComponent } from '../../../types'
 import { BUFFER_CACHE, FAMILY_COLORS as C, LAYER_Y } from './layout'
 
 const yC = LAYER_Y.client
@@ -343,6 +343,7 @@ export const components: OracleComponent[] = [
     family: 'memory',
     shape: 'grid',
     position: BUFFER_CACHE.center,
+    grid: { stateKey: 'block', ...BUFFER_CACHE },
     size: [5.4, 1.08, 2.7],
     color: C.memory,
     labelOffset: [0, 1.25, -1.5],

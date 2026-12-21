@@ -1,4 +1,5 @@
-import { scenarioById } from '../../data/scenarios'
+import { getModule } from '../../modules/active'
+import { useModule } from '../../modules/useModule'
 import { getWorldState, useExplorerStore } from '../../store/useExplorerStore'
 import type { BlockState } from '../../types'
 
@@ -21,8 +22,14 @@ const STATUS_COLOR: Record<string, string> = {
   'OPENING: recovery': '#fbbf24',
 }
 
-/** Live counters over the 3D view: SCN, current redo group, EMP block state, log mode. */
+/** Live counters over the 3D view. Oracle keeps its original HUD; other modules list their own counters. */
 export function Hud() {
+  const m = useModule()
+  return m.hud === 'oracle' ? <OracleHud /> : <CounterHud />
+}
+
+/** Oracle: SCN, current redo group, EMP block state, log mode. */
+function OracleHud() {
   const scenarioId = useExplorerStore((s) => s.scenarioId)
   const scn = useExplorerStore((s) => getWorldState(s).scn)
   const group = useExplorerStore((s) => getWorldState(s).currentRedoGroup)
@@ -30,7 +37,7 @@ export function Hud() {
   const block = useExplorerStore((s) => getWorldState(s).block)
   const archivelog = useExplorerStore((s) => s.options.archivelog)
   const status = useExplorerStore((s) => getWorldState(s).instanceStatus)
-  const scenario = scenarioById[scenarioId]
+  const scenario = getModule().scenarioById[scenarioId]
   const showsBlock =
     scenario.initialState?.block !== undefined ||
     scenario.steps.some((st) => st.effects?.block || st.highlight.includes('bufferCache') || st.packetPath.includes('bufferCache'))
@@ -80,6 +87,51 @@ export function Hud() {
           <span className={`font-semibold ${archivelog ? 'text-emerald-300' : 'text-red-300'}`}>{archivelog ? 'ARCHIVELOG' : 'NOARCHIVELOG'}</span>
         </div>
       )}
+    </div>
+  )
+}
+
+/** Module-defined counters (LSN, backends...) and the state of the followed block in each buffer grid. */
+function CounterHud() {
+  const m = useModule()
+  const counters = useExplorerStore((s) => getWorldState(s).counters)
+  const buffers = useExplorerStore((s) => getWorldState(s).buffers)
+  const scenarioId = useExplorerStore((s) => s.scenarioId)
+  const started = useExplorerStore((s) => s.stepIndex >= 0)
+  if (m.hud === 'oracle' || !started) return null
+  const scenario = m.scenarioById[scenarioId]
+  const shownCounters = m.hud.counters.filter((c) => counters[c.key] !== undefined)
+  // Only show a buffer row when the scenario is about that grid.
+  const shownBuffers = m.hud.buffers.filter(
+    (b) => buffers[b.stateKey] !== undefined && scenario?.steps.some((st) => st.effects?.buffers?.[b.stateKey] !== undefined),
+  )
+  if (shownCounters.length === 0 && shownBuffers.length === 0) return null
+
+  return (
+    <div className="pointer-events-none absolute left-3 top-3 z-40 flex max-sm:hidden flex-col gap-1.5 rounded-lg border border-white/10 bg-[#0a1024]/80 px-3 py-2.5 font-mono text-[11px] text-slate-300 backdrop-blur">
+      {m.hud.title && <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">{m.hud.title}</div>}
+      {shownCounters.map((c) => {
+        const v = counters[c.key]
+        return (
+          <div key={c.key} className="flex items-baseline gap-2">
+            <span className="w-28 text-slate-500">{c.label}</span>
+            <span key={String(v)} className={`font-bold tabular-nums ${c.pulse ? 'animate-[pulse_1s_ease-out_1]' : ''} ${c.className ?? 'text-slate-100'}`}>
+              {typeof v === 'number' ? v.toLocaleString('en-US') : v}
+            </span>
+          </div>
+        )
+      })}
+      {shownBuffers.map((b) => {
+        const st = b.states[buffers[b.stateKey]]
+        return (
+          <div key={b.stateKey} className="flex items-baseline gap-2">
+            <span className="w-28 text-slate-500">{b.label}</span>
+            <span className="font-semibold" style={{ color: st?.color ?? '#e2e8f0' }}>
+              {st?.text ?? buffers[b.stateKey]}
+            </span>
+          </div>
+        )
+      })}
     </div>
   )
 }
