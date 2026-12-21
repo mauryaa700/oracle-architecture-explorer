@@ -16,12 +16,14 @@ export function PageInspector() {
   const m = useModule()
   const inspect = useExplorerStore((s) => s.inspect)
   const zoom = useExplorerStore((s) => getWorldState(s).zoom)
+  const pages = useExplorerStore((s) => getWorldState(s).pages)
   const stepId = useExplorerStore((s) => getCurrentStep(s)?.id ?? null)
   const [dismissedStep, setDismissedStep] = useState<string | null>(null)
 
   const fromStep = zoom && dismissedStep !== stepId ? zoom : null
   const target = inspect ?? fromStep
-  const page = target ? m.pages8k?.[target.fileId] : undefined
+  const pageId = target ? (target.pageId ?? pages[target.fileId] ?? target.fileId) : undefined
+  const page = pageId ? m.pages8k?.[pageId] : undefined
 
   const close = () => {
     useExplorerStore.getState().setInspect(null)
@@ -38,7 +40,7 @@ export function PageInspector() {
   })
 
   if (!target || !page) return null
-  return <PagePanel key={`${page.fileId}-${target.lp ?? ''}`} page={page} initialLp={target.lp} onClose={close} />
+  return <PagePanel key={`${pageId}-${target.lp ?? ''}`} page={page} initialLp={target.lp} onClose={close} />
 }
 
 function PagePanel({ page, initialLp, onClose }: { page: HeapPage; initialLp?: number; onClose: () => void }) {
@@ -47,7 +49,7 @@ function PagePanel({ page, initialLp, onClose }: { page: HeapPage; initialLp?: n
   const [fork, setFork] = useState<string | null>(null)
   const h = page.header
   const free = h.pd_upper - h.pd_lower
-  const tuplesByOffset = [...page.linePointers].sort((a, b) => a.lp_off - b.lp_off)
+  const tuplesByOffset = page.linePointers.filter((lp) => lp.lp_flags === 'LP_NORMAL').sort((a, b) => a.lp_off - b.lp_off)
 
   return (
     <section
@@ -64,6 +66,7 @@ function PagePanel({ page, initialLp, onClose }: { page: HeapPage; initialLp?: n
           <div className="font-mono text-[11px] text-slate-400">
             {page.path} · byte offset {(page.block * 8192).toLocaleString('en-US')}
           </div>
+          {page.stateNote && <div className="mt-1 text-xs text-amber-200">{page.stateNote}</div>}
         </div>
         <button type="button" onClick={onClose} className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white" aria-label="Close the page panel (Esc)">
           <CloseIcon />
@@ -89,10 +92,12 @@ function PagePanel({ page, initialLp, onClose }: { page: HeapPage; initialLp?: n
                 key={lp.lp}
                 active={(part.kind === 'lp' || part.kind === 'tuple') && part.lp === lp.lp}
                 onClick={() => setPart({ kind: 'lp', lp: lp.lp })}
-                className="flex-1 bg-violet-500/30"
-                label={`Line pointer ${lp.lp}`}
+                className={`flex-1 ${LP_TONE[lp.lp_flags]}`}
+                label={`Line pointer ${lp.lp}, ${lp.lp_flags}`}
               >
                 lp{lp.lp}
+                {lp.lp_flags === 'LP_REDIRECT' && <span className="block text-[9px]">→{lp.lp_off}</span>}
+                {(lp.lp_flags === 'LP_DEAD' || lp.lp_flags === 'LP_UNUSED') && <span className="block text-[9px]">{lp.lp_flags === 'LP_DEAD' ? 'dead' : 'free'}</span>}
               </MapCell>
             ))}
           </div>
@@ -132,7 +137,13 @@ function PagePanel({ page, initialLp, onClose }: { page: HeapPage; initialLp?: n
           </p>
         )}
         {part.kind === 'lp' && <LinePointerDetails page={page} lp={part.lp} onTuple={() => setPart({ kind: 'tuple', lp: part.lp })} />}
-        {part.kind === 'tuple' && <TupleDetails page={page} tuple={page.tuples.find((t) => t.lp === part.lp)!} onGo={(lp) => setPart({ kind: 'tuple', lp })} />}
+        {part.kind === 'tuple' &&
+          (page.tuples.some((t) => t.lp === part.lp) ? (
+            <TupleDetails page={page} tuple={page.tuples.find((t) => t.lp === part.lp)!} onGo={(lp) => setPart({ kind: 'tuple', lp })} />
+          ) : (
+            // A redirect, dead or unused slot has no tuple: show the line pointer instead.
+            <LinePointerDetails page={page} lp={part.lp} onTuple={() => {}} />
+          ))}
       </div>
 
       {m.forkHelp && (
@@ -162,8 +173,19 @@ function PagePanel({ page, initialLp, onClose }: { page: HeapPage; initialLp?: n
   )
 }
 
+const LP_TONE: Record<HeapPage['linePointers'][number]['lp_flags'], string> = {
+  LP_NORMAL: 'bg-violet-500/30',
+  LP_REDIRECT: 'bg-sky-500/30',
+  LP_DEAD: 'bg-rose-500/30',
+  LP_UNUSED: 'bg-white/[0.06] text-slate-500',
+}
+
+/** Green: live. Red: deleted by a committed transaction. Amber: inserted or deleted by a transaction still in progress. */
 function tupleTone(t: HeapTuple): string {
   if (t.infomask.includes('HEAP_XMAX_COMMITTED')) return 'bg-rose-500/35'
+  const xmaxPending = t.t_xmax !== 0 && !t.infomask.includes('HEAP_XMAX_INVALID')
+  const xminPending = !t.infomask.includes('HEAP_XMIN_COMMITTED') && !t.infomask.includes('HEAP_XMIN_INVALID')
+  if (xmaxPending || xminPending) return 'bg-amber-500/35'
   return 'bg-emerald-500/35'
 }
 
@@ -215,8 +237,16 @@ function HeaderDetails({ page }: { page: HeapPage }) {
   )
 }
 
+const LP_FLAG_TEXT: Record<HeapPage['linePointers'][number]['lp_flags'], string> = {
+  LP_NORMAL: 'Points to a tuple on this page.',
+  LP_REDIRECT: 'Start of a pruned HOT chain. lp_off holds the number of the line pointer to follow, not a byte offset. Index entries still point here, so the slot must stay.',
+  LP_DEAD: 'The tuple was removed by pruning, but index entries may still point to this slot. VACUUM marks it unused after cleaning the indexes.',
+  LP_UNUSED: 'Free slot. A future tuple on this page can reuse it.',
+}
+
 function LinePointerDetails({ page, lp, onTuple }: { page: HeapPage; lp: number; onTuple: () => void }) {
   const p = page.linePointers.find((x) => x.lp === lp)!
+  const hasTuple = p.lp_flags === 'LP_NORMAL'
   return (
     <>
       <h4 className="mb-1.5 text-sm font-semibold text-white">Line pointer {lp} (ItemIdData, 4 bytes)</h4>
@@ -227,12 +257,15 @@ function LinePointerDetails({ page, lp, onTuple }: { page: HeapPage; lp: number;
           { name: 'lp_len', value: p.lp_len, help: 'Length of the tuple in bytes (15 bits).' },
         ]}
       />
-      <p className="mt-2 text-xs text-slate-400">
+      <p className="mt-2 text-xs text-slate-300">{LP_FLAG_TEXT[p.lp_flags]}</p>
+      <p className="mt-1 text-xs text-slate-400">
         Indexes point to (block, line pointer), never to a byte offset, so the tuple can move inside the page when the page is compacted.
       </p>
-      <button type="button" onClick={onTuple} className="mt-2 rounded border border-emerald-400/40 px-2 py-0.5 text-[11px] text-emerald-200 hover:bg-emerald-400/15">
-        Open tuple {lp} →
-      </button>
+      {hasTuple && (
+        <button type="button" onClick={onTuple} className="mt-2 rounded border border-emerald-400/40 px-2 py-0.5 text-[11px] text-emerald-200 hover:bg-emerald-400/15">
+          Open tuple {lp} →
+        </button>
+      )}
     </>
   )
 }
@@ -241,8 +274,10 @@ function TupleDetails({ page, tuple, onGo }: { page: HeapPage; tuple: HeapTuple;
   const m = useModule()
   const help = Object.fromEntries((m.tupleFieldHelp ?? []).map((f) => [f.name, f]))
   const flags = [...tuple.infomask, ...tuple.infomask2]
-  const ctidLp = Number(/\(\d+,(\d+)\)/.exec(tuple.t_ctid)?.[1])
-  const pointsElsewhere = ctidLp && ctidLp !== tuple.lp
+  const ctid = /\((\d+),(\d+)\)/.exec(tuple.t_ctid)
+  const ctidLp = Number(ctid?.[2])
+  // Only link when the newer version is on this same page.
+  const pointsElsewhere = ctid && Number(ctid[1]) === page.block && ctidLp !== tuple.lp
   return (
     <>
       <h4 className="mb-1 text-sm font-semibold text-white">

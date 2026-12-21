@@ -4,7 +4,7 @@ import { useProgressStore } from './useProgressStore'
 import { detectRenderMode, saveRenderMode, type RenderMode } from '../lib/renderMode'
 import { getModule, moduleFromHash, setActiveModule } from '../modules/active'
 import type { ModuleId, ModuleView } from '../modules/types'
-import type { CameraTarget, ScenarioStep, ScenarioWorldState, SimulationOptions } from '../types'
+import type { CameraTarget, PageZoom, ScenarioStep, ScenarioWorldState, SimulationOptions } from '../types'
 
 /** A request for the camera rig to fly somewhere. `nonce` makes repeated requests fire. */
 export interface CameraRequest {
@@ -51,7 +51,7 @@ interface ExplorerState {
   /** Show captions over the diagram. */
   captions: boolean
   /** 8 KB page inspector opened by the learner (file id + optional tuple), independent of the scenario. */
-  inspect: { fileId: string; lp?: number } | null
+  inspect: PageZoom | null
 
   // actions
   select: (id: string | null) => void
@@ -78,7 +78,7 @@ interface ExplorerState {
   /** Switch module (resets the scenario) and go to one of its pages. */
   setModule: (id: ModuleId, view?: View) => void
   /** Open / close the 8 KB page inspector. */
-  setInspect: (target: { fileId: string; lp?: number } | null) => void
+  setInspect: (target: PageZoom | null) => void
 }
 
 export type View = 'home' | ModuleView
@@ -118,6 +118,7 @@ export function getWorldState(state: Pick<ExplorerState, 'scenarioId' | 'options
     buffers: { ...(base.buffers ?? {}), ...(scenario?.initialState?.buffers ?? {}) },
     counters: { ...(base.counters ?? {}), ...(scenario?.initialState?.counters ?? {}) },
     zoom: init.zoom ?? null,
+    pages: { ...(init.pages ?? {}) },
   }
   if (state.stepIndex >= 0) {
     for (const step of getActiveSteps(state).slice(0, state.stepIndex + 1)) {
@@ -134,6 +135,8 @@ export function getWorldState(state: Pick<ExplorerState, 'scenarioId' | 'options
       if (e.buffers) world.buffers = { ...world.buffers, ...e.buffers }
       if (e.counters) world.counters = { ...world.counters, ...e.counters }
       if (e.zoom !== undefined) world.zoom = e.zoom
+      // Remember which version of the page the scenario has reached, for clicks on the file later.
+      if (e.zoom?.pageId) world.pages = { ...world.pages, [e.zoom.fileId]: e.zoom.pageId }
     }
   }
   worldCache.key = key

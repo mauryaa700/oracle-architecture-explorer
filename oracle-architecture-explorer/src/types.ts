@@ -205,6 +205,8 @@ export interface PageZoom {
   fileId: string
   /** Line pointer of the tuple to open, if any. */
   lp?: number
+  /** Which version of the page to show (key in the module's pages8k). Defaults to fileId. */
+  pageId?: string
 }
 
 /** Live state derived from a scenario's initial state + the effects of played steps. */
@@ -226,6 +228,8 @@ export interface ScenarioWorldState {
   counters: Record<string, number | string>
   /** Page inspector requested by the current step. */
   zoom: PageZoom | null
+  /** Current version of each relation file's page (fileId → key in pages8k), as the scenario changes it. */
+  pages: Record<string, string>
 }
 
 export interface ResultTable {
