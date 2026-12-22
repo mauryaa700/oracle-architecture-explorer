@@ -7,6 +7,8 @@ import { learningPath, PASS_SCORE } from './data/learningPath'
 import { forkHelp, INFOMASK_BITS, INFOMASK_HELP, pageFieldHelp, pages8k, tupleFieldHelp } from './data/page'
 import { quizzes } from './data/quizzes'
 import { optionsUsedBy, resolveSteps, scenarioById, scenarios } from './data/scenarios'
+import { bloatInfo } from './data/labs/bloat'
+import { mvccInfo } from './data/labs/mvcc'
 import { classifySql, PLAYGROUND_EXAMPLES } from './sqlParser'
 
 const quizCount = Object.values(quizzes).reduce((n, q) => n + q.length, 0)
@@ -17,7 +19,8 @@ export const postgresModule: ModulePack = {
   title: 'PostgreSQL Architecture Explorer',
   shortName: 'PostgreSQL',
   hashPrefix: '/postgres',
-  pages: ['explorer', 'learning-path', 'glossary'],
+  pages: ['explorer', 'labs', 'learning-path', 'glossary'],
+  labs: [mvccInfo, bloatInfo],
 
   components,
   componentById,
@@ -160,6 +163,8 @@ export const postgresModule: ModulePack = {
     glossaryIntro: '{count} PostgreSQL terms in plain language, each with its closest Oracle equivalent. Search, filter by category, and jump to the part in 3D.',
     learningPathIntro:
       'Nine levels, from the foundation to troubleshooting. A walkthrough is mastered when you have played it to the end and scored at least 4 out of 5 in its quiz. Levels marked "coming" arrive in later releases. Your progress is saved in this browser.',
+    labsIntro:
+      'Hands-on simulators. Run statements yourself and watch what PostgreSQL does underneath: row versions, snapshots, waits, dead rows and autovacuum. Each lab has challenges to solve and shows the catalog views a DBA would query.',
     playgroundIntro: 'Type a statement (SELECT, INSERT, UPDATE, DELETE, COMMIT, VACUUM, CHECKPOINT) or a psql or pg_ctl command, and watch PostgreSQL run it.',
     playgroundPlaceholder: 'SELECT * FROM orders WHERE order_id = 42;',
     playgroundResultNote: 'The animation uses the example orders table; your statement follows the same path.',
@@ -173,6 +178,12 @@ export const postgresModule: ModulePack = {
   forkHelp,
   layout2d: LAYOUT_2D,
   pageBridges: {
+    labs: {
+      oracle: 'Undo, read consistency and segment space',
+      postgres: 'Row versions in the heap, snapshots and VACUUM',
+      explanation:
+        'These labs cover the part of PostgreSQL that differs most from Oracle. Oracle keeps old data in undo and cleans it up automatically; PostgreSQL keeps old row versions in the table and relies on VACUUM. Most production surprises for Oracle DBAs (bloat, long-running transactions, wraparound) come from this one difference.',
+    },
     'learning-path': {
       oracle: 'Oracle DBA skills',
       postgres: 'What carries over, and what is new',
