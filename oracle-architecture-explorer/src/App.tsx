@@ -20,6 +20,7 @@ const Diagram2D = lazy(() => import('./components/2d/Diagram2D'))
 const LearningPathPage = lazy(() => import('./components/pages/LearningPathPage').then((m) => ({ default: m.LearningPathPage })))
 const ComparePage = lazy(() => import('./components/pages/ComparePage').then((m) => ({ default: m.ComparePage })))
 const GlossaryPage = lazy(() => import('./components/pages/GlossaryPage').then((m) => ({ default: m.GlossaryPage })))
+const LabsPage = lazy(() => import('./components/labs/LabsPage').then((m) => ({ default: m.LabsPage })))
 const PageInspector = lazy(() => import('./components/ui/PageInspector').then((m) => ({ default: m.PageInspector })))
 
 export default function App() {
@@ -59,6 +60,7 @@ export default function App() {
         {view === 'learning-path' && <LearningPathPage />}
         {view === 'compare' && <ComparePage />}
         {view === 'glossary' && <GlossaryPage />}
+        {view === 'labs' && <LabsPage />}
       </Suspense>
       {/* The explorer stays mounted (hidden) on other pages so the 3D scene isn't rebuilt. */}
       <div
@@ -138,12 +140,14 @@ function PageLoader() {
 function useHashRoute() {
   const view = useExplorerStore((s) => s.view)
   const moduleId = useExplorerStore((s) => s.moduleId)
+  const labId = useExplorerStore((s) => s.labId)
   useEffect(() => {
     const apply = () => {
       const r = moduleFromHash(window.location.hash)
       const st = useExplorerStore.getState()
       if (r.moduleId !== st.moduleId) st.setModule(r.moduleId, r.view)
       else if (r.view !== st.view) st.setView(r.view)
+      if (r.view === 'labs' && r.sub !== useExplorerStore.getState().labId) useExplorerStore.getState().openLab(r.sub)
     }
     apply()
     window.addEventListener('hashchange', apply)
@@ -151,7 +155,7 @@ function useHashRoute() {
   }, [])
   useEffect(() => {
     document.title = getModule().title
-    const want = hashFor(moduleId, view)
+    const want = hashFor(moduleId, view, view === 'labs' ? labId : null)
     if (window.location.hash !== want) {
       try {
         history.replaceState(null, '', want || window.location.pathname + window.location.search)
@@ -159,5 +163,5 @@ function useHashRoute() {
         /* sandboxed frame */
       }
     }
-  }, [view, moduleId])
+  }, [view, moduleId, labId])
 }

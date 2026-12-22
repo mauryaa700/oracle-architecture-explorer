@@ -38,6 +38,8 @@ interface ExplorerState {
   cameraRequest: CameraRequest | null
   /** Which page is shown. */
   view: View
+  /** Open lab on the Labs page (null = the list of labs). */
+  labId: string | null
   /** SQL typed in the playground (shown instead of the scenario's example). */
   customSql: string | null
   /** Quiz panel open for the current scenario. */
@@ -69,6 +71,7 @@ interface ExplorerState {
   togglePanel: () => void
   resetCamera: () => void
   setView: (view: View) => void
+  openLab: (id: string | null) => void
   /** Go to the explorer and open a scenario, optionally with switches set, custom SQL and autoplay. */
   openScenario: (id: string, opts?: { options?: Partial<SimulationOptions>; sql?: string | null; play?: boolean }) => void
   setQuizOpen: (open: boolean) => void
@@ -193,6 +196,7 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
   panelOpen: true,
   cameraRequest: null,
   view: 'home',
+  labId: moduleFromHash(typeof window === 'undefined' ? '' : window.location.hash).sub,
   customSql: null,
   quizOpen: false,
   hintId: null,
@@ -286,6 +290,7 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
   resetCamera: () => set({ cameraRequest: { kind: 'reset', nonce: nextNonce() } }),
 
   setView: (view) => set({ view, isPlaying: false }),
+  openLab: (id) => set({ view: 'labs', labId: id, isPlaying: false }),
 
   openScenario: (id, opts) => {
     set({

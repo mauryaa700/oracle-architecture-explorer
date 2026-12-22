@@ -20,7 +20,7 @@ import type {
 export type ModuleId = 'oracle' | 'postgres'
 
 /** Pages a module can show in the top bar. */
-export type ModuleView = 'explorer' | 'learning-path' | 'compare' | 'glossary'
+export type ModuleView = 'explorer' | 'learning-path' | 'compare' | 'glossary' | 'labs'
 
 export interface LayerLabelDef {
   position: Vec3
@@ -79,8 +79,18 @@ export interface LearningLevel {
   title: string
   description: string
   scenarioIds: string[]
+  /** Hands-on labs that belong to this level (PostgreSQL). */
+  labIds?: string[]
   /** Shown when the level's content arrives in a later release. */
   comingSoon?: string
+}
+
+/** A hands-on lab: the card on the Labs page. The lab's own texts live in its data file. */
+export interface LabInfo {
+  id: string
+  title: string
+  summary: string
+  since?: VersionTag
 }
 
 export interface ComparisonSide {
@@ -181,6 +191,8 @@ export interface ModuleText {
   glossaryIntro: string
   glossarySearchPlaceholder: string
   learningPathIntro: string
+  /** Labs page intro (modules with labs). */
+  labsIntro?: string
   compareIntro?: string
   playgroundIntro: string
   playgroundPlaceholder: string
@@ -244,6 +256,8 @@ export interface ModulePack {
    * the 3D positions (what Oracle does). Wide scenes read better with their own.
    */
   layout2d?: Layout2D
+  /** Hands-on labs (Labs page). */
+  labs?: LabInfo[]
 }
 
 /** Flat 2D placement for one component (world units, z ignored). */

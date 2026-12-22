@@ -10,13 +10,14 @@ const LEVEL_COLORS = ['#35d07f', '#4f9dff', '#b07cff', '#ff9a3c', '#f472b6', '#2
 
 /** Beginner → Intermediate → Advanced, with progress saved in this browser. */
 export function LearningPathPage() {
-  const { learningPath, passScore: PASS_SCORE, quizzes, scenarioById, text, pageBridges } = useModule()
+  const { learningPath, passScore: PASS_SCORE, quizzes, scenarioById, text, pageBridges, labs = [] } = useModule()
   const completed = useProgressStore((s) => s.completed)
   const quizBest = useProgressStore((s) => s.quizBest)
   const resetProgress = useProgressStore((s) => s.resetProgress)
   const [confirmReset, setConfirmReset] = useState(false)
   const openScenario = useExplorerStore((s) => s.openScenario)
   const setQuizOpen = useExplorerStore((s) => s.setQuizOpen)
+  const openLab = useExplorerStore((s) => s.openLab)
 
   const all = learningPath.flatMap((l) => l.scenarioIds)
   const isMastered = (id: string) => !!completed[id] && (quizBest[id] ?? 0) >= PASS_SCORE
@@ -128,6 +129,27 @@ export function LearningPathPage() {
                   )
                 })}
               </ol>
+              {level.labIds && level.labIds.length > 0 && (
+                <ul className="mt-3 space-y-2">
+                  {level.labIds.map((id) => {
+                    const lab = labs.find((l) => l.id === id)
+                    if (!lab) return null
+                    return (
+                      <li key={id}>
+                        <button
+                          type="button"
+                          onClick={() => openLab(id)}
+                          className="flex w-full items-center gap-2 rounded-lg border border-dashed border-sky-400/40 bg-sky-500/[0.05] p-3 text-left text-sm text-slate-100 hover:bg-sky-500/10"
+                        >
+                          <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-sky-200">Lab</span>
+                          <span className="min-w-0 flex-1">{lab.title}</span>
+                          <span className="text-sky-300" aria-hidden="true">→</span>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
             </section>
           )
         })}
