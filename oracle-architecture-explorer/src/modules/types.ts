@@ -123,9 +123,12 @@ export interface HeapPage {
     pd_prune_xid: number
   }
   linePointers: { lp: number; lp_off: number; lp_len: number; lp_flags: 'LP_UNUSED' | 'LP_NORMAL' | 'LP_REDIRECT' | 'LP_DEAD' }[]
+  /** One tuple per LP_NORMAL line pointer. LP_UNUSED, LP_DEAD and LP_REDIRECT have none. */
   tuples: HeapTuple[]
   /** Column names for the tuple data. */
   columns: string[]
+  /** What moment this version of the page shows, e.g. "After the INSERT, before COMMIT". */
+  stateNote?: string
 }
 
 export type InfomaskFlag =

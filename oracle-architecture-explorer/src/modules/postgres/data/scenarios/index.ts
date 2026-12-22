@@ -1,12 +1,30 @@
 import type { Scenario, ScenarioStep, SimulationOptions } from '../../../../types'
 import { connectScenario } from './01-connect'
+import { startupScenario } from './02-startup'
 import { selectScenario } from './03-select'
+import { insertScenario } from './04-insert'
+import { updateScenario } from './05-update'
+import { deleteScenario } from './06-delete'
+import { commitScenario } from './07-commit'
+import { checkpointScenario } from './08-checkpoint'
+import { recoveryScenario } from './09-recovery'
+import { replicationScenario } from './10-replication'
+import { vacuumScenario } from './11-vacuum'
 
-/**
- * PostgreSQL walkthroughs, in learning-path order. Phase 1 ships 1 (connection)
- * and 3 (SELECT); the others arrive in later phases.
- */
-export const scenarios: Scenario[] = [connectScenario, selectScenario]
+/** The eleven PostgreSQL walkthroughs, in learning-path order. */
+export const scenarios: Scenario[] = [
+  connectScenario,
+  startupScenario,
+  selectScenario,
+  insertScenario,
+  updateScenario,
+  deleteScenario,
+  commitScenario,
+  checkpointScenario,
+  recoveryScenario,
+  replicationScenario,
+  vacuumScenario,
+]
 
 export const scenarioById: Record<string, Scenario> = Object.fromEntries(scenarios.map((s) => [s.id, s]))
 

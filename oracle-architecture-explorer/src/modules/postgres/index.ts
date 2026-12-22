@@ -39,8 +39,38 @@ export const postgresModule: ModulePack = {
       label: 'Simulate: page in the OS page cache',
       title: 'Only matters on a buffer miss. On: the kernel serves the read from memory. Off: a real disk read.',
     },
+    {
+      key: 'firstChange',
+      label: 'Simulate: first change to page 7 since the last checkpoint',
+      title: 'On: full_page_writes puts a copy of the whole page into WAL. Off: only the small change record.',
+    },
+    {
+      key: 'notHot',
+      label: 'Simulate: status is indexed (no HOT)',
+      title: 'On: an index on status means the new version needs new index entries. Off: a HOT update.',
+    },
+    {
+      key: 'asyncCommit',
+      label: 'Simulate: synchronous_commit = off',
+      title: 'On: COMMIT returns before the WAL is flushed; the WAL writer flushes it shortly after. Off: COMMIT waits for the flush.',
+    },
+    {
+      key: 'immediateStop',
+      label: 'Simulate: pg_ctl stop -m immediate',
+      title: 'On: no shutdown checkpoint, the next start runs crash recovery. Off: the default fast shutdown.',
+    },
+    {
+      key: 'syncStandby',
+      label: 'Simulate: synchronous standby',
+      title: 'On: synchronous_standby_names is set, so COMMIT waits for the standby. Off: asynchronous replication.',
+    },
+    {
+      key: 'oldSnapshot',
+      label: 'Simulate: an old transaction is still open',
+      title: 'On: a session opened a transaction before the deletes and is still idle in it, so VACUUM cannot remove the dead rows.',
+    },
   ],
-  defaultOptions: { bufferHit: false, osCacheHit: false },
+  defaultOptions: { bufferHit: false, osCacheHit: false, firstChange: false, notHot: false, asyncCommit: false, immediateStop: false, syncStandby: false, oldSnapshot: false },
   initWorld: (_scenario, options) => ({
     buffers: {
       shared: options.bufferHit ? 'present' : 'absent',
@@ -69,6 +99,12 @@ export const postgresModule: ModulePack = {
     counters: [
       { key: 'clusterState', label: 'Cluster state', className: 'text-emerald-300' },
       { key: 'connections', label: 'Connections', className: 'text-yellow-300', pulse: true },
+      { key: 'xid', label: 'Transaction', className: 'text-amber-200', pulse: true },
+      { key: 'lsn', label: 'WAL insert LSN', className: 'text-sky-300', pulse: true },
+      { key: 'flushLsn', label: 'WAL flushed to', className: 'text-sky-200', pulse: true },
+      { key: 'redoLsn', label: 'REDO point', className: 'text-violet-300', pulse: true },
+      { key: 'standbyLsn', label: 'Standby replay', className: 'text-teal-300', pulse: true },
+      { key: 'deadTuples', label: 'orders dead rows', className: 'text-rose-300', pulse: true },
     ],
     buffers: [
       {
@@ -107,16 +143,16 @@ export const postgresModule: ModulePack = {
     landingKicker: 'For PostgreSQL DBAs, including those coming from Oracle',
     landingTitle: 'See how PostgreSQL 19 really works',
     landingBody:
-      'Rotate the server, click any process, memory area or file to learn what it does, and open a real 8 KB page down to the xmin and xmax of each row. Watch a connection get its own forked backend and follow a SELECT from parse to the OS page cache and disk. Every screen maps the idea to its Oracle equivalent.',
+      'Rotate the server, click any process, memory area or file to learn what it does, and open a real 8 KB page down to the xmin and xmax of each row. Follow eleven walkthroughs, from startup and connections through SELECT, INSERT, UPDATE, DELETE and COMMIT to checkpoints, crash recovery, streaming replication and VACUUM. Every screen maps the idea to its Oracle equivalent.',
     landingBullets: [
-      `${scenarios.length} step-by-step walkthroughs (more coming)`,
+      `${scenarios.length} step-by-step walkthroughs`,
       '8 KB page and tuple header explorer',
       `${quizCount} quiz questions`,
       `${glossary.length}-term glossary with Oracle equivalents`,
     ],
     sceneAria: 'Interactive 3D model of the PostgreSQL server architecture',
     diagramAria: 'PostgreSQL architecture diagram. Each part is a button: press Enter to read about it.',
-    scenarioHint: 'use the switches under the 3D view to try the buffer hit, OS page cache hit and disk read branches.',
+    scenarioHint: 'use the switches under the 3D view (when the walkthrough has them) to try its other branches.',
     inspectHint:
       'Click any part in the 3D view (or its label) for a plain-language explanation, the related settings, the catalog views a DBA would query, and how it maps to Oracle. Click the orders table file to open one of its 8 KB pages.',
     parametersTitle: 'Related settings (GUCs)',
@@ -124,7 +160,7 @@ export const postgresModule: ModulePack = {
     glossaryIntro: '{count} PostgreSQL terms in plain language, each with its closest Oracle equivalent. Search, filter by category, and jump to the part in 3D.',
     learningPathIntro:
       'Nine levels, from the foundation to troubleshooting. A walkthrough is mastered when you have played it to the end and scored at least 4 out of 5 in its quiz. Levels marked "coming" arrive in later releases. Your progress is saved in this browser.',
-    playgroundIntro: 'Type a query or a psql connection command and watch PostgreSQL run it.',
+    playgroundIntro: 'Type a statement (SELECT, INSERT, UPDATE, DELETE, COMMIT, VACUUM, CHECKPOINT) or a psql or pg_ctl command, and watch PostgreSQL run it.',
     playgroundPlaceholder: 'SELECT * FROM orders WHERE order_id = 42;',
     playgroundResultNote: 'The animation uses the example orders table; your statement follows the same path.',
   },
