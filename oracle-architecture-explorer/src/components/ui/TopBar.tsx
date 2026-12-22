@@ -1,7 +1,8 @@
-import { scenarios } from '../../data/scenarios'
+import { useModule } from '../../modules/useModule'
 import { useExplorerStore } from '../../store/useExplorerStore'
 import type { View } from '../../store/useExplorerStore'
 import { NextIcon, PauseIcon, PlayIcon, PrevIcon, ResetIcon } from './icons'
+import { ModuleSwitcher } from './ModuleSwitcher'
 
 const NAV: { view: View; label: string }[] = [
   { view: 'explorer', label: '3D Explorer' },
@@ -20,6 +21,7 @@ export function TopBar() {
   const speed = useExplorerStore((s) => s.speed)
   const view = useExplorerStore((s) => s.view)
   const { setScenario, play, pause, prev, next, reset, setSpeed, goToStep, setView } = useExplorerStore.getState()
+  const { title, pages, scenarios, id: moduleId } = useModule()
 
   return (
     <header className="z-10 flex flex-wrap items-center gap-3 border-b border-white/10 bg-[#0a1024]/85 px-4 py-2 backdrop-blur">
@@ -27,14 +29,15 @@ export function TopBar() {
         type="button"
         onClick={() => setView('home')}
         className="mr-2 flex items-center gap-2 rounded-md text-left"
-        aria-label="Oracle Architecture Explorer, go to the home page"
+        aria-label={`${title}, go to the home page`}
       >
-        <img src="./favicon.svg" alt="" width={28} height={28} className="h-7 w-7" />
-        <span className="text-sm font-bold tracking-wide whitespace-nowrap text-white">Oracle Architecture Explorer</span>
+        <img src={moduleId === 'postgres' ? './favicon-postgres.svg' : './favicon.svg'} alt="" width={28} height={28} className="h-7 w-7" />
+        <span className="text-sm font-bold tracking-wide whitespace-nowrap text-white">{title}</span>
       </button>
+      <ModuleSwitcher />
 
       <nav className="scroll-thin flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-white/10 bg-white/[0.03] p-0.5" aria-label="Pages">
-        {NAV.map((n) => (
+        {NAV.filter((n) => pages.includes(n.view as (typeof pages)[number])).map((n) => (
           <button
             key={n.view}
             type="button"

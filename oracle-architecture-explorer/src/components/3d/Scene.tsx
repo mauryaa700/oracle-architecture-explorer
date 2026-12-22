@@ -1,7 +1,6 @@
 import { Canvas } from '@react-three/fiber'
 import { AdaptiveDpr, Grid, Html, OrbitControls } from '@react-three/drei'
-import { components, connections } from '../../data/components'
-import { DEFAULT_CAMERA, LAYER_Y } from '../../data/layout'
+import { useModule } from '../../modules/useModule'
 import { useExplorerStore } from '../../store/useExplorerStore'
 import { prefersReducedMotion } from '../../lib/renderMode'
 import { CameraRig } from './CameraRig'
@@ -12,6 +11,7 @@ import { LayerLabels } from './LayerLabels'
 
 /** The full 3D scene. Loaded lazily from App so the UI shell paints first. */
 export default function Scene() {
+  const { components, connections, defaultCamera, floorY, text } = useModule()
   // Stop rendering while another page is shown.
   const active = useExplorerStore((s) => s.renderMode === '3d' && (s.view === 'explorer' || s.view === 'home'))
   const hero = useExplorerStore((s) => s.view === 'home')
@@ -19,7 +19,7 @@ export default function Scene() {
   return (
     <Canvas
       frameloop={active ? 'always' : 'never'}
-      aria-label="Interactive 3D model of the Oracle Database architecture"
+      aria-label={text.sceneAria}
       role="img"
       performance={{ min: 0.5 }}
       onCreated={({ gl }) => {
@@ -29,7 +29,7 @@ export default function Scene() {
           useExplorerStore.getState().setRenderMode('2d', 'the 3D graphics context was lost', false)
         })
       }}
-      camera={{ position: DEFAULT_CAMERA.position, fov: 45, near: 0.1, far: 300 }}
+      camera={{ position: defaultCamera.position, fov: 45, near: 0.1, far: 300 }}
       dpr={[1, 1.75]}
       gl={{ antialias: true, alpha: true }}
       onPointerMissed={() => {
@@ -48,7 +48,7 @@ export default function Scene() {
       <pointLight position={[12, -2, 10]} intensity={30} color="#5bffb0" distance={35} />
 
       <Grid
-        position={[0, LAYER_Y.storage - 1.3, 0]}
+        position={[0, floorY, 0]}
         args={[80, 80]}
         cellSize={1}
         cellThickness={0.5}
@@ -72,7 +72,7 @@ export default function Scene() {
 
       <OrbitControls
         makeDefault
-        target={DEFAULT_CAMERA.lookAt}
+        target={defaultCamera.lookAt}
         enableDamping
         dampingFactor={0.08}
         minDistance={3}

@@ -2,8 +2,8 @@ import { create } from 'zustand'
 import { packetState } from '../animation/packetState'
 import { useProgressStore } from './useProgressStore'
 import { detectRenderMode, saveRenderMode, type RenderMode } from '../lib/renderMode'
-import { componentById } from '../data/components'
-import { optionsUsedBy, resolveSteps, scenarioById, scenarios } from '../data/scenarios'
+import { getModule, moduleFromHash, setActiveModule } from '../modules/active'
+import type { ModuleId, ModuleView } from '../modules/types'
 import type { CameraTarget, ScenarioStep, ScenarioWorldState, SimulationOptions } from '../types'
 
 /** A request for the camera rig to fly somewhere. `nonce` makes repeated requests fire. */
@@ -15,6 +15,9 @@ export interface CameraRequest {
 }
 
 interface ExplorerState {
+  /** Which learning module is shown (Oracle, PostgreSQL...). */
+  moduleId: ModuleId
+
   // selection
   selectedId: string | null
   hoveredId: string | null
@@ -47,6 +50,8 @@ interface ExplorerState {
   renderModeReason: string | null
   /** Show captions over the diagram. */
   captions: boolean
+  /** 8 KB page inspector opened by the learner (file id + optional tuple), independent of the scenario. */
+  inspect: { fileId: string; lp?: number } | null
 
   // actions
   select: (id: string | null) => void
@@ -59,7 +64,7 @@ interface ExplorerState {
   pause: () => void
   reset: () => void
   setSpeed: (speed: number) => void
-  setOption: <K extends keyof SimulationOptions>(key: K, value: SimulationOptions[K]) => void
+  setOption: (key: string, value: boolean) => void
   setAutoFollow: (value: boolean) => void
   togglePanel: () => void
   resetCamera: () => void
@@ -70,16 +75,22 @@ interface ExplorerState {
   showHint: (id: string | null) => void
   setRenderMode: (mode: RenderMode, reason?: string | null, remember?: boolean) => void
   setCaptions: (on: boolean) => void
+  /** Switch module (resets the scenario) and go to one of its pages. */
+  setModule: (id: ModuleId, view?: View) => void
+  /** Open / close the 8 KB page inspector. */
+  setInspect: (target: { fileId: string; lp?: number } | null) => void
 }
 
-export type View = 'home' | 'explorer' | 'learning-path' | 'compare' | 'glossary'
+export type View = 'home' | ModuleView
 
 let nonce = 0
 const nextNonce = () => ++nonce
 
 /** The steps of the current scenario after branch resolution. */
 export function getActiveSteps(state: Pick<ExplorerState, 'scenarioId' | 'options'>): ScenarioStep[] {
-  return resolveSteps(scenarioById[state.scenarioId], state.options)
+  const m = getModule()
+  const scenario = m.scenarioById[state.scenarioId]
+  return scenario ? m.resolveSteps(scenario, state.options) : []
 }
 
 export function getCurrentStep(state: Pick<ExplorerState, 'scenarioId' | 'options' | 'stepIndex'>): ScenarioStep | null {
@@ -92,16 +103,21 @@ export function getCurrentStep(state: Pick<ExplorerState, 'scenarioId' | 'option
  * initial state + the effects of every step played so far, including the current one.
  */
 export function getWorldState(state: Pick<ExplorerState, 'scenarioId' | 'options' | 'stepIndex'>): ScenarioWorldState {
-  const key = `${state.scenarioId}|${state.stepIndex}|${JSON.stringify(state.options)}`
+  const m = getModule()
+  const key = `${m.id}|${state.scenarioId}|${state.stepIndex}|${JSON.stringify(state.options)}`
   if (key === worldCache.key && worldCache.value) return worldCache.value
-  const scenario = scenarioById[state.scenarioId]
-  const init = scenario.initialState ?? {}
+  const scenario = m.scenarioById[state.scenarioId]
+  const base = scenario ? m.initWorld(scenario, state.options) : {}
+  const init = { ...base, ...(scenario?.initialState ?? {}) }
   const world: ScenarioWorldState = {
-    block: state.options.cacheHit ? 'present' : 'absent',
+    block: 'absent',
     ...init,
     absent: [...(init.absent ?? [])],
     closed: [...(init.closed ?? [])],
     alert: [...(init.alert ?? [])],
+    buffers: { ...(base.buffers ?? {}), ...(scenario?.initialState?.buffers ?? {}) },
+    counters: { ...(base.counters ?? {}), ...(scenario?.initialState?.counters ?? {}) },
+    zoom: init.zoom ?? null,
   }
   if (state.stepIndex >= 0) {
     for (const step of getActiveSteps(state).slice(0, state.stepIndex + 1)) {
@@ -115,6 +131,9 @@ export function getWorldState(state: Pick<ExplorerState, 'scenarioId' | 'options
       world.absent = applyList(world.absent, e.hide, e.show)
       world.closed = applyList(world.closed, e.close, e.open)
       world.alert = applyList(world.alert, e.alert, e.clearAlert)
+      if (e.buffers) world.buffers = { ...world.buffers, ...e.buffers }
+      if (e.counters) world.counters = { ...world.counters, ...e.counters }
+      if (e.zoom !== undefined) world.zoom = e.zoom
     }
   }
   worldCache.key = key
@@ -134,9 +153,11 @@ function applyList(list: string[], add?: string[], remove?: string[]): string[] 
 
 /** Whether a component is part of the scene right now (Shared Server parts only in that mode). */
 export function isComponentVisible(state: Pick<ExplorerState, 'scenarioId' | 'options'>, id: string): boolean {
-  const c = componentById[id]
+  const m = getModule()
+  const c = m.componentById[id]
   if (!c?.visibleWhen) return true
-  return state.options[c.visibleWhen] && optionsUsedBy(scenarioById[state.scenarioId]).includes(c.visibleWhen)
+  const scenario = m.scenarioById[state.scenarioId]
+  return !!state.options[c.visibleWhen] && !!scenario && m.optionsUsedBy(scenario).includes(c.visibleWhen)
 }
 
 /** normal | closed (dimmed file) | absent (vanished) for one component. */
@@ -152,14 +173,18 @@ function idsForStep(step: ScenarioStep): string[] {
   return Array.from(new Set([...step.highlight, ...step.packetPath]))
 }
 
+const initialRoute = moduleFromHash(typeof window === 'undefined' ? '' : window.location.hash)
+setActiveModule(initialRoute.moduleId)
+
 export const useExplorerStore = create<ExplorerState>((set, get) => ({
+  moduleId: initialRoute.moduleId,
   selectedId: null,
   hoveredId: null,
-  scenarioId: scenarios[0].id,
+  scenarioId: getModule().defaultScenarioId ?? getModule().scenarios[0].id,
   stepIndex: -1,
   isPlaying: false,
   speed: 1,
-  options: { cacheHit: false, softParse: false, archivelog: true, sharedServer: false },
+  options: { ...getModule().defaultOptions },
   autoFollow: true,
   activeIds: null,
   panelOpen: true,
@@ -173,10 +198,12 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
     return { renderMode: d.mode, renderModeReason: d.reason }
   })(),
   captions: true,
+  inspect: null,
 
   select: (id) =>
     set({
       selectedId: id,
+      inspect: id && getModule().componentById[id]?.drillDown === 'page' ? { fileId: id } : get().inspect,
       panelOpen: id ? true : get().panelOpen,
       cameraRequest: id ? { kind: 'component', componentId: id, nonce: nextNonce() } : get().cameraRequest,
     }),
@@ -184,7 +211,7 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
   setHovered: (id) => set({ hoveredId: id }),
 
   setScenario: (id) => {
-    set({ scenarioId: id, customSql: null, quizOpen: false, hintId: null })
+    set({ scenarioId: id, customSql: null, quizOpen: false, hintId: null, inspect: null })
     get().reset()
   },
 
@@ -261,7 +288,7 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
     set({
       view: 'explorer',
       scenarioId: id,
-      options: { ...get().options, ...opts?.options },
+      options: { ...get().options, ...(opts?.options as SimulationOptions | undefined) },
       customSql: opts?.sql ?? null,
       quizOpen: false,
       hintId: null,
@@ -279,6 +306,33 @@ export const useExplorerStore = create<ExplorerState>((set, get) => ({
   },
 
   setCaptions: (on) => set({ captions: on }),
+
+  setModule: (id, view = 'home') => {
+    if (id === get().moduleId) {
+      if (view !== get().view) get().setView(view)
+      return
+    }
+    setActiveModule(id)
+    const m = getModule()
+    set({
+      moduleId: id,
+      view,
+      scenarioId: m.defaultScenarioId ?? m.scenarios[0].id,
+      options: { ...m.defaultOptions },
+      stepIndex: -1,
+      activeIds: null,
+      isPlaying: false,
+      selectedId: null,
+      hoveredId: null,
+      hintId: null,
+      customSql: null,
+      quizOpen: false,
+      inspect: null,
+      cameraRequest: null,
+    })
+  },
+
+  setInspect: (target) => set({ inspect: target, panelOpen: true }),
 
   showHint: (id) =>
     set({

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { Fragment, lazy, Suspense, useEffect, useState } from 'react'
 import { CanvasControls } from './components/ui/CanvasControls'
 import { ErrorBoundary } from './components/ui/ErrorBoundary'
 import { Hud } from './components/ui/Hud'
@@ -10,7 +10,8 @@ import { Timeline } from './components/ui/Timeline'
 import { TopBar } from './components/ui/TopBar'
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts'
 import { useScenarioPlayer } from './hooks/useScenarioPlayer'
-import { useExplorerStore, type View } from './store/useExplorerStore'
+import { useExplorerStore } from './store/useExplorerStore'
+import { getModule, hashFor, moduleFromHash } from './modules/active'
 
 // Heavy or secondary parts are split into their own chunks and loaded on demand:
 // the 3D scene (three.js + R3F + drei) is never downloaded on the 2D/mobile path.
@@ -19,6 +20,7 @@ const Diagram2D = lazy(() => import('./components/2d/Diagram2D'))
 const LearningPathPage = lazy(() => import('./components/pages/LearningPathPage').then((m) => ({ default: m.LearningPathPage })))
 const ComparePage = lazy(() => import('./components/pages/ComparePage').then((m) => ({ default: m.ComparePage })))
 const GlossaryPage = lazy(() => import('./components/pages/GlossaryPage').then((m) => ({ default: m.GlossaryPage })))
+const PageInspector = lazy(() => import('./components/ui/PageInspector').then((m) => ({ default: m.PageInspector })))
 
 export default function App() {
   useScenarioPlayer()
@@ -27,6 +29,8 @@ export default function App() {
   const view = useExplorerStore((s) => s.view)
   const renderMode = useExplorerStore((s) => s.renderMode)
   const stepIndex = useExplorerStore((s) => s.stepIndex)
+  const moduleId = useExplorerStore((s) => s.moduleId)
+  const hasPages = !!getModule().pages8k
   const hero = view === 'home'
   const [keep3d, setKeep3d] = useState(renderMode === '3d')
   useEffect(() => {
@@ -49,6 +53,8 @@ export default function App() {
         Skip to step details
       </button>
       <TopBar />
+      {/* Everything below remounts when the module changes, so each module starts from a clean scene. */}
+      <Fragment key={moduleId}>
       <Suspense fallback={<PageLoader />}>
         {view === 'learning-path' && <LearningPathPage />}
         {view === 'compare' && <ComparePage />}
@@ -89,6 +95,11 @@ export default function App() {
                 <CanvasControls />
                 {stepIndex < 0 && <Legend />}
                 <StepCaption />
+                {hasPages && (
+                  <Suspense fallback={null}>
+                    <PageInspector />
+                  </Suspense>
+                )}
               </>
             )}
           </div>
@@ -96,6 +107,7 @@ export default function App() {
         </main>
         {!hero && <SidePanel />}
       </div>
+      </Fragment>
     </div>
   )
 }
@@ -119,23 +131,27 @@ function PageLoader() {
   )
 }
 
-const VIEWS: View[] = ['explorer', 'learning-path', 'compare', 'glossary']
-
-/** Keeps the page in the URL hash (#explorer, #learning-path, #compare, #glossary) so it can be bookmarked. */
+/**
+ * Keeps the module and page in the URL hash so they can be bookmarked:
+ * Oracle keeps #explorer, #learning-path, #compare, #glossary; PostgreSQL uses #/postgres/explorer and so on.
+ */
 function useHashRoute() {
   const view = useExplorerStore((s) => s.view)
+  const moduleId = useExplorerStore((s) => s.moduleId)
   useEffect(() => {
     const apply = () => {
-      const h = window.location.hash.replace('#', '') as View
-      const next: View = VIEWS.includes(h) ? h : 'home'
-      if (next !== useExplorerStore.getState().view) useExplorerStore.getState().setView(next)
+      const r = moduleFromHash(window.location.hash)
+      const st = useExplorerStore.getState()
+      if (r.moduleId !== st.moduleId) st.setModule(r.moduleId, r.view)
+      else if (r.view !== st.view) st.setView(r.view)
     }
     apply()
     window.addEventListener('hashchange', apply)
     return () => window.removeEventListener('hashchange', apply)
   }, [])
   useEffect(() => {
-    const want = view === 'home' ? '' : `#${view}`
+    document.title = getModule().title
+    const want = hashFor(moduleId, view)
     if (window.location.hash !== want) {
       try {
         history.replaceState(null, '', want || window.location.pathname + window.location.search)
@@ -143,5 +159,5 @@ function useHashRoute() {
         /* sandboxed frame */
       }
     }
-  }, [view])
+  }, [view, moduleId])
 }

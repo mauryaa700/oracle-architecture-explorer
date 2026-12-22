@@ -3,15 +3,14 @@ import gsap from 'gsap'
 import * as THREE from 'three'
 import { useThree } from '@react-three/fiber'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import { componentById } from '../../data/components'
-import { DEFAULT_CAMERA } from '../../data/layout'
+import { getModule } from '../../modules/active'
 import { useExplorerStore } from '../../store/useExplorerStore'
 import type { Vec3 } from '../../types'
 import { prefersReducedMotion } from '../../lib/renderMode'
 
 /** Camera position used to focus on a single component. */
 function focusFor(id: string): { position: Vec3; lookAt: Vec3 } {
-  const c = componentById[id]
+  const c = getModule().componentById[id]
   const extent = Math.max(...c.size.slice(0, 2), c.shape === 'cylinders' ? c.size[0] * 5 : 0)
   const dist = c.isContainer ? extent * 0.95 + 4 : extent * 1.8 + 6
   const dir = new THREE.Vector3(0.35, 0.5, 1).normalize().multiplyScalar(dist)
@@ -32,7 +31,7 @@ export function CameraRig() {
     let goal: { position: Vec3; lookAt: Vec3 }
     if (request.kind === 'component' && request.componentId) goal = focusFor(request.componentId)
     else if (request.kind === 'target' && request.target) goal = { position: request.target.position, lookAt: request.target.lookAt }
-    else goal = DEFAULT_CAMERA
+    else goal = getModule().defaultCamera
 
     const duration = prefersReducedMotion() ? 0.01 : 1.4
     const tl = gsap.timeline({ onUpdate: () => controls.update() })

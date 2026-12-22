@@ -1,11 +1,11 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useFrame } from '@react-three/fiber'
-import { BUFFER_CACHE, BUFFER_CACHE_BLOCK_COUNT, bufferCacheBlockPosition } from '../../data/layout'
 import { useAnimatedMaterial, useNodeVisual } from '../../hooks/useNodeVisual'
 import { getWorldState, useExplorerStore } from '../../store/useExplorerStore'
 import type { OracleComponent, Vec3 } from '../../types'
 import { addVec } from '../../utils/vec'
+import { gridBlockCount, gridBlockPosition } from '../../utils/grid'
 import { BoxEdges } from './BoxEdges'
 import { NodeLabel } from './NodeLabel'
 
@@ -24,48 +24,59 @@ const COLORS = {
 }
 
 /**
- * Database Buffer Cache: one instanced mesh draws every buffer (one draw call).
- * The block used by the scenario is a separate mesh so it can glow and pulse.
+ * A buffer grid (Oracle buffer cache, PostgreSQL shared_buffers, OS page cache):
+ * one instanced mesh draws every buffer (one draw call). The block used by the
+ * scenario is a separate mesh so it can glow and pulse.
  */
 export function BufferCacheGrid({ component }: { component: OracleComponent }) {
   const { id, position, size, color } = component
+  const grid = component.grid!
   const { hovered, selected, status, availability, alert, handlers } = useNodeVisual(id)
   const mesh = useRef<THREE.InstancedMesh>(null)
   const target = useRef<THREE.Mesh>(null)
   const group = useRef<THREE.Group>(null)
   // White base colour so the per-instance colours show; blue emissive for the glow.
   const material = useMemo(
-    () => new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#2f6fd6', emissiveIntensity: 0.18, transparent: true, opacity: 0.9, roughness: 0.4 }),
-    [],
+    () => new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: grid.emissive ?? '#2f6fd6', emissiveIntensity: 0.18, transparent: true, opacity: 0.9, roughness: 0.4 }),
+    [grid.emissive],
   )
+  const palette = useMemo(() => {
+    if (!grid.baseColor) return COLORS
+    const base = new THREE.Color(grid.baseColor)
+    return { ...COLORS, clean: base, other: base.clone().offsetHSL(0.03, 0, 0.06), written: base }
+  }, [grid.baseColor])
   useAnimatedMaterial(material, { baseOpacity: 0.9, baseEmissive: 0.18, status, hovered, selected, group, availability, alert })
 
   // The target block is "in the cache" when: cache-hit mode, or the scenario has passed the step that loads it.
-  const blockState = useExplorerStore((s) => getWorldState(s).block)
+  const blockState = useExplorerStore((s) => {
+    const w = getWorldState(s)
+    return grid.stateKey === 'block' ? w.block : (w.buffers[grid.stateKey] ?? 'absent')
+  })
 
   const others = useMemo(() => {
     const list: number[] = []
-    for (let i = 0; i < BUFFER_CACHE_BLOCK_COUNT; i++) if (i !== BUFFER_CACHE.targetBlock) list.push(i)
+    const count = gridBlockCount(grid)
+    for (let i = 0; i < count; i++) if (i !== grid.targetBlock) list.push(i)
     return list
-  }, [])
+  }, [grid])
 
   useLayoutEffect(() => {
     const m = mesh.current
     if (!m) return
     const dummy = new THREE.Object3D()
     others.forEach((blockIndex, i) => {
-      const [x, y, z] = bufferCacheBlockPosition(blockIndex)
+      const [x, y, z] = gridBlockPosition(grid, blockIndex)
       dummy.position.set(x - position[0], y - position[1], z - position[2])
       dummy.updateMatrix()
       m.setMatrixAt(i, dummy.matrix)
       const r = rand(blockIndex)
-      m.setColorAt(i, r < 0.22 ? COLORS.free : r < 0.4 ? COLORS.other : COLORS.clean)
+      m.setColorAt(i, r < 0.22 ? palette.free : r < 0.4 ? palette.other : palette.clean)
     })
     m.instanceMatrix.needsUpdate = true
     if (m.instanceColor) m.instanceColor.needsUpdate = true
-  }, [others, position])
+  }, [others, position, grid, palette])
 
-  const targetPos = bufferCacheBlockPosition(BUFFER_CACHE.targetBlock)
+  const targetPos = gridBlockPosition(grid, grid.targetBlock)
   const targetMat = useMemo(
     () => new THREE.MeshStandardMaterial({ color: '#1b2a4a', emissive: '#35d07f', emissiveIntensity: 0, transparent: true, opacity: 0.9 }),
     [],
@@ -75,9 +86,9 @@ export function BufferCacheGrid({ component }: { component: OracleComponent }) {
     const k = 1 - Math.exp(-dt * 8)
     const glowing = blockState === 'loaded' || blockState === 'hit'
     const dirty = blockState === 'dirty'
-    const wantColor = blockState === 'absent' ? COLORS.free : glowing ? COLORS.target : dirty ? COLORS.dirtyRed : COLORS.clean
+    const wantColor = blockState === 'absent' ? palette.free : glowing ? palette.target : dirty ? palette.dirtyRed : palette.clean
     targetMat.color.lerp(wantColor, k)
-    targetMat.emissive.lerp(dirty ? COLORS.dirtyRed : blockState === 'written' ? COLORS.clean : COLORS.target, k)
+    targetMat.emissive.lerp(dirty ? palette.dirtyRed : blockState === 'written' ? palette.clean : palette.target, k)
     const wantEmissive = glowing || dirty ? 0.7 + 0.4 * Math.sin(t * 5) : blockState === 'written' ? 0.35 : 0
     targetMat.emissiveIntensity += (wantEmissive - targetMat.emissiveIntensity) * k
     targetMat.opacity = material.opacity
@@ -85,7 +96,7 @@ export function BufferCacheGrid({ component }: { component: OracleComponent }) {
     if (target.current) target.current.scale.setScalar(glowing || dirty ? 1.12 + 0.06 * Math.sin(t * 5) : 1)
   })
 
-  const bs = BUFFER_CACHE.blockSize
+  const bs = grid.blockSize
   const frameSize: Vec3 = [size[0] + 0.3, size[1] + 0.3, size[2] + 0.3]
   const labelPos = component.labelOffset ? addVec(position, component.labelOffset) : addVec(position, [0, 1.2, 0])
 

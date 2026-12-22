@@ -1,4 +1,4 @@
-import { optionsUsedBy, scenarioById } from '../../data/scenarios'
+import { useModule } from '../../modules/useModule'
 import { getActiveSteps, useExplorerStore } from '../../store/useExplorerStore'
 import { Toggle } from './Toggle'
 
@@ -9,7 +9,9 @@ export function Timeline() {
   const stepIndex = useExplorerStore((s) => s.stepIndex)
   const steps = getActiveSteps({ scenarioId, options })
   const { goToStep, setOption } = useExplorerStore.getState()
-  const used = optionsUsedBy(scenarioById[scenarioId])
+  const m = useModule()
+  const scenario = m.scenarioById[scenarioId]
+  const used = scenario ? m.optionsUsedBy(scenario) : []
 
   return (
     <div className="border-t border-white/10 bg-[#0a1024]/90 px-4 py-2.5 backdrop-blur" role="region" aria-label="Scenario steps">
@@ -18,38 +20,11 @@ export function Timeline() {
           {stepIndex < 0 ? 'Press Play or click a step to begin' : `Step ${stepIndex + 1} of ${steps.length}`}
         </span>
         <div className="ml-auto flex flex-wrap items-center gap-5">
-          {used.includes('sharedServer') && (
-            <Toggle
-              checked={options.sharedServer}
-              onChange={(v) => setOption('sharedServer', v)}
-              label="Shared Server mode (dispatchers)"
-              title="On: dispatchers + shared server processes. Off: dedicated server process per connection."
-            />
-          )}
-          {used.includes('archivelog') && (
-            <Toggle
-              checked={options.archivelog}
-              onChange={(v) => setOption('archivelog', v)}
-              label="ARCHIVELOG mode"
-              title="On: ARCn archives filled redo groups. Off: NOARCHIVELOG, filled groups are simply overwritten."
-            />
-          )}
-          {used.includes('softParse') && (
-          <Toggle
-            checked={options.softParse}
-            onChange={(v) => setOption('softParse', v)}
-            label="Simulate: statement already parsed (soft parse)"
-            title="On: the cursor is found in the library cache. Off: hard parse."
-          />
-          )}
-          {used.includes('cacheHit') && (
-          <Toggle
-            checked={options.cacheHit}
-            onChange={(v) => setOption('cacheHit', v)}
-            label="Simulate: block already in cache (cache hit)"
-            title="On: skip the disk read. Off: the block is read from the data file."
-          />
-          )}
+          {m.options
+            .filter((o) => used.includes(o.key))
+            .map((o) => (
+              <Toggle key={o.key} checked={!!options[o.key]} onChange={(v) => setOption(o.key, v)} label={o.label} title={o.title} />
+            ))}
         </div>
       </div>
       <ol

@@ -1,6 +1,6 @@
 import * as THREE from 'three'
-import { componentById } from '../data/components'
-import { BUFFER_CACHE, bufferCacheBlockPosition } from '../data/layout'
+import { getModule } from '../modules/active'
+import { gridBlockPosition } from '../utils/grid'
 import type { ScenarioStep, Vec3 } from '../types'
 
 const v = (p: Vec3) => new THREE.Vector3(p[0], p[1], p[2])
@@ -22,10 +22,13 @@ export function makeCurve(a: Vec3, b: Vec3, arc?: number): THREE.QuadraticBezier
 
 /** Where the packet should go for a component, for a given step. */
 export function anchorFor(id: string, step?: ScenarioStep | null): Vec3 {
-  if (id === 'bufferCache' && (step?.targetBlock || step?.effects?.block)) {
-    return bufferCacheBlockPosition(BUFFER_CACHE.targetBlock)
+  const c = getModule().componentById[id]
+  // Buffer grids: the packet goes to the followed block when the step is about it.
+  if (c?.grid && step) {
+    const key = c.grid.stateKey
+    const aboutBlock = key === 'block' ? step.effects?.block : step.effects?.buffers?.[key]
+    if (step.targetBlock || aboutBlock) return gridBlockPosition(c.grid, c.grid.targetBlock)
   }
-  const c = componentById[id]
   if (!c) throw new Error(`Unknown component id in scenario: ${id}`)
   return c.position
 }

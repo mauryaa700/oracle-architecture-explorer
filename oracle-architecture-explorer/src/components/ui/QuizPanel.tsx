@@ -1,14 +1,12 @@
 import { useState } from 'react'
-import { componentById } from '../../data/components'
-import { PASS_SCORE } from '../../data/learningPath'
-import { quizzes } from '../../data/quizzes'
-import { scenarioById } from '../../data/scenarios'
+import { useModule } from '../../modules/useModule'
 import { useExplorerStore } from '../../store/useExplorerStore'
 import { useProgressStore } from '../../store/useProgressStore'
 import { CloseIcon } from './icons'
 
 /** Five questions for the current scenario. Wrong answers make the relevant component glow. */
 export function QuizPanel() {
+  const { componentById, passScore: PASS_SCORE, quizzes, scenarioById } = useModule()
   const scenarioId = useExplorerStore((s) => s.scenarioId)
   const questions = quizzes[scenarioId] ?? []
   const [index, setIndex] = useState(0)

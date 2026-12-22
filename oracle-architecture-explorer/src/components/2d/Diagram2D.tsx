@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { packetState } from '../../animation/packetState'
 import { anchorFor, stepUsesPair } from '../../animation/paths'
-import { components, connections } from '../../data/components'
-import { BUFFER_CACHE } from '../../data/layout'
+import { useModule } from '../../modules/useModule'
+import type { Layout2D, ModulePack } from '../../modules/types'
 import {
   getAvailability,
   getCurrentStep,
@@ -10,7 +10,7 @@ import {
   isComponentVisible,
   useExplorerStore,
 } from '../../store/useExplorerStore'
-import type { OracleComponent, Vec3 } from '../../types'
+import type { GridConfig, OracleComponent, ScenarioStep, Vec3 } from '../../types'
 import { layoutCylinders } from '../../utils/layoutCylinders'
 
 /**
@@ -20,6 +20,9 @@ import { layoutCylinders } from '../../utils/layoutCylinders'
  */
 
 const S = 26 // pixels per world unit
+/** BlockGrid draws 4 rows and highlights one cell in the bottom row. */
+const GRID_ROWS = 4
+const GRID_TARGET_COL = 6
 /** Oblique projection: depth (z) shifts things right and down a little. */
 function project([x, y, z]: Vec3): [number, number] {
   return [(x + z * 0.5) * S, (-y + z * 0.3) * S]
@@ -40,25 +43,59 @@ function projectedBox(center: Vec3, size: Vec3) {
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }
 }
 
-function curvePath(a: Vec3, b: Vec3): string {
-  const [ax, ay] = project(a)
-  const [bx, by] = project(b)
+type P2 = [number, number]
+
+function curvePath([ax, ay]: P2, [bx, by]: P2): string {
   const mx = (ax + bx) / 2
   const my = (ay + by) / 2 - Math.min(60, Math.hypot(bx - ax, by - ay) * 0.18)
   return `M${ax.toFixed(1)},${ay.toFixed(1)} Q${mx.toFixed(1)},${my.toFixed(1)} ${bx.toFixed(1)},${by.toFixed(1)}`
 }
 
-const VIEW = (() => {
+/** Components with the module's 2D placements applied (unchanged when it has none). */
+function apply2d(components: ModulePack['components'], layout?: Layout2D): OracleComponent[] {
+  if (!layout) return components
+  return components.map((c) => {
+    const n = layout.nodes[c.id]
+    return n ? { ...c, position: n.position, size: n.size ?? c.size } : c
+  })
+}
+
+/** Where a packet or connection meets a component, in SVG pixels. */
+function makeAnchor(byId: Record<string, OracleComponent>, layout?: Layout2D) {
+  return (id: string, step?: ScenarioStep | null): P2 => {
+    const c = byId[id]
+    if (!layout?.nodes[id] || !c) return project(anchorFor(id, step))
+    if (c.grid && step) {
+      const key = c.grid.stateKey
+      const aboutBlock = key === 'block' ? step.effects?.block : step.effects?.buffers?.[key]
+      if (step.targetBlock || aboutBlock) {
+        // Same cell BlockGrid highlights.
+        const b = projectedBox(c.position, c.size)
+        const cw = (b.w - 8) / c.grid.cols
+        const ch = (b.h - 8) / GRID_ROWS
+        return [b.x + 4 + (GRID_TARGET_COL + 0.5) * cw, b.y + 4 + (GRID_ROWS - 0.5) * ch]
+      }
+    }
+    return project(c.position)
+  }
+}
+type Anchor = ReturnType<typeof makeAnchor>
+
+function viewBox(components: ModulePack['components'], layout?: Layout2D) {
   // Bounds of the whole diagram (instance box + storage plate + client layer).
   const boxes = components.map((c) => projectedBox(c.position, c.shape === 'sphere' ? [1, 1, 1] : c.size))
   const minX = Math.min(...boxes.map((b) => b.x)) - 20
-  const minY = Math.min(...boxes.map((b) => b.y)) - 40
+  const minY = Math.min(...boxes.map((b) => b.y)) - 40 - (layout?.padTop ?? 0)
   const maxX = Math.max(...boxes.map((b) => b.x + b.w)) + 20
-  const maxY = Math.max(...boxes.map((b) => b.y + b.h)) + 30
+  const maxY = Math.max(...boxes.map((b) => b.y + b.h)) + 30 + (layout?.padBottom ?? 0)
   return { minX, minY, w: maxX - minX, h: maxY - minY }
-})()
+}
 
 export default function Diagram2D() {
+  const { components: raw, connections, text, layout2d } = useModule()
+  const components = useMemo(() => apply2d(raw, layout2d), [raw, layout2d])
+  const anchor = useMemo(() => makeAnchor(Object.fromEntries(components.map((c) => [c.id, c])), layout2d), [components, layout2d])
+  const VIEW = useMemo(() => viewBox(components, layout2d), [components, layout2d])
   const step = useExplorerStore((s) => getCurrentStep(s))
   const containers = components.filter((c) => c.isContainer)
   const nodes = components.filter((c) => !c.isContainer)
@@ -69,7 +106,7 @@ export default function Diagram2D() {
         viewBox={`${VIEW.minX} ${VIEW.minY} ${VIEW.w} ${VIEW.h}`}
         className="h-full w-full"
         role="group"
-        aria-label="Oracle architecture diagram. Each part is a button: press Enter to read about it."
+        aria-label={text.diagramAria}
       >
         <defs>
           <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
@@ -81,15 +118,15 @@ export default function Diagram2D() {
           </filter>
         </defs>
         {containers.map((c) => (
-          <Node2D key={c.id} c={c} />
+          <Node2D key={c.id} c={c} nudge={layout2d?.nodes[c.id]?.labelNudge} />
         ))}
         {connections.map((c) => (
-          <Connection2D key={c.id} id={c.id} from={c.from} to={c.to} hiddenUntilUsed={!!c.hiddenUntilUsed} />
+          <Connection2D key={c.id} id={c.id} from={c.from} to={c.to} hiddenUntilUsed={!!c.hiddenUntilUsed} anchor={anchor} />
         ))}
         {nodes.map((c) => (
-          <Node2D key={c.id} c={c} />
+          <Node2D key={c.id} c={c} nudge={layout2d?.nodes[c.id]?.labelNudge} />
         ))}
-        {step && <Packet2D key={step.id} />}
+        {step && <Packet2D key={step.id} anchor={anchor} />}
       </svg>
     </div>
   )
@@ -107,9 +144,13 @@ function useStatus(id: string) {
   return { visible, availability, status, hovered, selected, alert }
 }
 
-function Node2D({ c }: { c: OracleComponent }) {
+function Node2D({ c, nudge }: { c: OracleComponent; nudge?: [number, number] }) {
   const { visible, availability, status, hovered, selected, alert } = useStatus(c.id)
-  const block = useExplorerStore((s) => getWorldState(s).block)
+  const block = useExplorerStore((s) => {
+    const w = getWorldState(s)
+    if (!c.grid || c.grid.stateKey === 'block') return w.block
+    return w.buffers[c.grid.stateKey] ?? 'absent'
+  })
   const isCurrentRedo = useExplorerStore((s) => c.redoGroup !== undefined && getWorldState(s).currentRedoGroup === c.redoGroup)
   if (!visible) return null
 
@@ -160,7 +201,7 @@ function Node2D({ c }: { c: OracleComponent }) {
       shape = (
         <>
           <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={5} fill={c.color} fillOpacity={0.35} stroke={stroke} strokeWidth={strokeWidth} />
-          {c.shape === 'grid' && <BlockGrid x={b.x} y={b.y} w={b.w} h={b.h} block={block} />}
+          {c.shape === 'grid' && c.grid && <BlockGrid x={b.x} y={b.y} w={b.w} h={b.h} block={block} grid={c.grid} />}
         </>
       )
       labelPos = [b.x + b.w / 2, b.y - 5]
@@ -248,8 +289,8 @@ function Node2D({ c }: { c: OracleComponent }) {
     <g {...a11y(c, select, onKey)} opacity={opacity} style={{ transition: 'opacity 400ms' }} className={status === 'active' ? 'oae-pulse' : undefined}>
       {shape}
       <text
-        x={labelPos[0]}
-        y={labelPos[1]}
+        x={labelPos[0] + (nudge?.[0] ?? 0)}
+        y={labelPos[1] + (nudge?.[1] ?? 0)}
         textAnchor={anchor}
         className={c.isContainer ? 'fill-slate-200 text-[11px] font-semibold uppercase tracking-wider' : 'fill-slate-100 text-[10px] font-medium'}
         style={{ paintOrder: 'stroke', stroke: '#070b18', strokeWidth: 3 }}
@@ -279,12 +320,12 @@ function a11y(c: OracleComponent, select: () => void, onKey: (e: KeyboardEvent) 
 }
 
 /** Little grid of blocks inside the buffer cache; the EMP block changes colour. */
-function BlockGrid({ x, y, w, h, block }: { x: number; y: number; w: number; h: number; block: string }) {
-  const cols = BUFFER_CACHE.cols
-  const rows = 4
+function BlockGrid({ x, y, w, h, block, grid }: { x: number; y: number; w: number; h: number; block: string; grid: GridConfig }) {
+  const cols = grid.cols
+  const rows = GRID_ROWS
   const cw = (w - 8) / cols
   const ch = (h - 8) / rows
-  const targetCol = 6
+  const targetCol = GRID_TARGET_COL
   const targetRow = rows - 1
   const targetColor =
     block === 'dirty' ? '#ff3b4e' : block === 'loaded' || block === 'hit' ? '#35d07f' : block === 'absent' ? '#1b2a4a' : '#3f86e8'
@@ -303,7 +344,8 @@ function BlockGrid({ x, y, w, h, block }: { x: number; y: number; w: number; h: 
             width={cw - 2}
             height={ch - 2}
             rx={1.5}
-            fill={isTarget ? targetColor : `rgba(79,157,255,${0.35 + shade})`}
+            fill={isTarget ? targetColor : grid.baseColor ? grid.baseColor : `rgba(79,157,255,${0.35 + shade})`}
+            fillOpacity={!isTarget && grid.baseColor ? 0.45 + shade : undefined}
             className={isTarget && block !== 'absent' && block !== 'present' && block !== 'written' ? 'oae-pulse' : undefined}
           />
         )
@@ -312,12 +354,12 @@ function BlockGrid({ x, y, w, h, block }: { x: number; y: number; w: number; h: 
   )
 }
 
-function Connection2D({ from, to, hiddenUntilUsed }: { id: string; from: string; to: string; hiddenUntilUsed: boolean }) {
+function Connection2D({ from, to, hiddenUntilUsed, anchor }: { id: string; from: string; to: string; hiddenUntilUsed: boolean; anchor: Anchor }) {
   const visible = useExplorerStore((s) => isComponentVisible(s, from) && isComponentVisible(s, to))
   const gone = useExplorerStore((s) => getAvailability(s, from) === 'absent' || getAvailability(s, to) === 'absent')
   const lit = useExplorerStore((s) => stepUsesPair(getCurrentStep(s), from, to))
   const running = useExplorerStore((s) => s.stepIndex >= 0)
-  const d = useMemo(() => curvePath(anchorFor(from), anchorFor(to)), [from, to])
+  const d = useMemo(() => curvePath(anchor(from), anchor(to)), [from, to, anchor])
   if (!visible || gone || (hiddenUntilUsed && !lit)) return null
   return (
     <path
@@ -332,22 +374,22 @@ function Connection2D({ from, to, hiddenUntilUsed }: { id: string; from: string;
 }
 
 /** The packet: moves along the step path using the same progress value as the 3D view. */
-function Packet2D() {
+function Packet2D({ anchor }: { anchor: Anchor }) {
   const step = useExplorerStore((s) => getCurrentStep(s))
   const pathRef = useRef<SVGPathElement>(null)
   const dotRef = useRef<SVGGElement>(null)
   const d = useMemo(() => {
     if (!step) return ''
     if (step.packetPath.length < 2) {
-      const [x, y] = project(anchorFor(step.packetPath[0] ?? step.highlight[0], step))
+      const [x, y] = anchor(step.packetPath[0] ?? step.highlight[0], step)
       return `M${x},${y - 22} L${x},${y - 22.01}`
     }
     return step.packetPath
       .slice(0, -1)
-      .map((id, i) => curvePath(anchorFor(id, step), anchorFor(step.packetPath[i + 1], step)))
+      .map((id, i) => curvePath(anchor(id, step), anchor(step.packetPath[i + 1], step)))
       .map((seg, i) => (i === 0 ? seg : seg.replace(/^M[^Q]+/, 'L' + seg.slice(1, seg.indexOf(' Q')) + ' ')))
       .join(' ')
-  }, [step])
+  }, [step, anchor])
 
   useEffect(() => {
     let raf = 0

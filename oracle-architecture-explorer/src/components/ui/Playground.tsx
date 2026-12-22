@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { scenarioById } from '../../data/scenarios'
-import { classifySql, PLAYGROUND_EXAMPLES, type ParseResult } from '../../lib/sqlParser'
+import { useModule } from '../../modules/useModule'
+import type { ParseResult } from '../../modules/types'
 import { useExplorerStore } from '../../store/useExplorerStore'
 
 /** SQL Playground: type a statement, we detect its type and play the matching scenario. */
@@ -8,9 +8,10 @@ export function Playground() {
   const [sql, setSql] = useState('')
   const [result, setResult] = useState<ParseResult | null>(null)
   const [open, setOpen] = useState(true)
+  const { sql: sqlDef, text: t } = useModule()
 
   const run = (text: string) => {
-    const r = classifySql(text)
+    const r = sqlDef.classify(text)
     setResult(r)
     if (r.kind === 'ok') useExplorerStore.getState().openScenario(r.scenarioId, { sql: r.sql, play: true })
   }
@@ -34,9 +35,9 @@ export function Playground() {
             run(sql)
           }}
         >
-          <p className="text-xs text-slate-400">Type a statement and watch Oracle run it.</p>
+          <p className="text-xs text-slate-400">{t.playgroundIntro}</p>
           <div className="flex items-stretch gap-2 rounded-md border border-white/10 bg-black/50 focus-within:border-emerald-400/60">
-            <span className="pl-3 pt-2 font-mono text-xs text-slate-500">SQL&gt;</span>
+            <span className="pl-3 pt-2 font-mono text-xs text-slate-500">{sqlDef.prompt}</span>
             <textarea
               value={sql}
               onChange={(e) => setSql(e.target.value)}
@@ -48,7 +49,7 @@ export function Playground() {
               }}
               rows={2}
               spellCheck={false}
-              placeholder="UPDATE emp SET sal = 6000 WHERE empno = 7839;"
+              placeholder={t.playgroundPlaceholder}
               aria-label="SQL statement"
               className="min-w-0 flex-1 resize-none bg-transparent py-2 pr-2 font-mono text-[13px] text-sky-100 outline-none placeholder:text-slate-600"
             />
@@ -60,7 +61,7 @@ export function Playground() {
             <span className="text-[11px] text-slate-500">Enter to run · Shift+Enter for a new line</span>
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {PLAYGROUND_EXAMPLES.map((ex) => (
+            {sqlDef.examples.map((ex) => (
               <button
                 key={ex}
                 type="button"
@@ -82,6 +83,7 @@ export function Playground() {
 }
 
 function ResultMessage({ result }: { result: ParseResult }) {
+  const { scenarioById, text } = useModule()
   if (result.kind === 'empty') return <p className="text-xs text-amber-300">Type a SQL statement first.</p>
   if (result.kind === 'unsupported') {
     return (
@@ -97,7 +99,7 @@ function ResultMessage({ result }: { result: ParseResult }) {
         Detected <b className="text-emerald-300">{result.statementType}</b>: playing "{scenarioById[result.scenarioId].title}".
       </div>
       {result.tip && <div className="text-amber-200">⚠ {result.tip}</div>}
-      <div className="text-slate-400">The animation uses the EMP example data; your statement follows the same path.</div>
+      <div className="text-slate-400">{text.playgroundResultNote}</div>
     </div>
   )
 }

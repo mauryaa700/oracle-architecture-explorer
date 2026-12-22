@@ -1,15 +1,16 @@
 import { useState } from 'react'
-import { learningPath, PASS_SCORE } from '../../data/learningPath'
-import { quizzes } from '../../data/quizzes'
-import { scenarioById } from '../../data/scenarios'
+import { useModule } from '../../modules/useModule'
+import { OracleBridgePanel } from '../ui/OracleBridgePanel'
 import { useExplorerStore } from '../../store/useExplorerStore'
 import { useProgressStore } from '../../store/useProgressStore'
 import { PageShell } from './PageShell'
 
-const LEVEL_COLOR = { beginner: '#35d07f', intermediate: '#4f9dff', advanced: '#b07cff' } as const
+/** Level colours in order (Oracle's three levels keep green, blue, violet). */
+const LEVEL_COLORS = ['#35d07f', '#4f9dff', '#b07cff', '#ff9a3c', '#f472b6', '#22d3ee', '#fbbf24', '#a3e635', '#f87171']
 
 /** Beginner → Intermediate → Advanced, with progress saved in this browser. */
 export function LearningPathPage() {
+  const { learningPath, passScore: PASS_SCORE, quizzes, scenarioById, text, pageBridges } = useModule()
   const completed = useProgressStore((s) => s.completed)
   const quizBest = useProgressStore((s) => s.quizBest)
   const resetProgress = useProgressStore((s) => s.resetProgress)
@@ -25,8 +26,13 @@ export function LearningPathPage() {
   return (
     <PageShell
       title="Learning path"
-      intro="Follow the scenarios in order, from how a connection is made to how Oracle survives a crash. A scenario is mastered when you have played it to the end and scored at least 4 out of 5 in its quiz. Your progress is saved in this browser."
+      intro={text.learningPathIntro}
     >
+      {pageBridges?.['learning-path'] && (
+        <div className="mb-6">
+          <OracleBridgePanel bridge={pageBridges['learning-path']} />
+        </div>
+      )}
       <div className="mb-8 flex flex-wrap items-center gap-6 rounded-xl border border-white/10 bg-white/[0.03] p-5">
         <div>
           <div className="text-4xl font-bold text-white">
@@ -52,7 +58,7 @@ export function LearningPathPage() {
       <div className="grid gap-6 lg:grid-cols-3">
         {learningPath.map((level, li) => {
           const done = level.scenarioIds.filter(isMastered).length
-          const color = LEVEL_COLOR[level.id]
+          const color = LEVEL_COLORS[li % LEVEL_COLORS.length]
           return (
             <section key={level.id} className="flex flex-col rounded-xl border border-white/10 bg-[#0d1530]/80 p-5">
               <div className="mb-1 flex items-center justify-between">
@@ -66,8 +72,11 @@ export function LearningPathPage() {
               <h3 className="text-xl font-semibold text-white">{level.title}</h3>
               <p className="mt-1 text-sm text-slate-400">{level.description}</p>
               <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-800">
-                <div className="h-full rounded-full" style={{ width: `${(done / level.scenarioIds.length) * 100}%`, background: color }} />
+                <div className="h-full rounded-full" style={{ width: `${level.scenarioIds.length ? (done / level.scenarioIds.length) * 100 : 0}%`, background: color }} />
               </div>
+              {level.comingSoon && (
+                <p className="mt-4 rounded-lg border border-dashed border-white/15 p-3 text-xs text-slate-400">{level.comingSoon}</p>
+              )}
               <ol className="mt-4 space-y-2.5">
                 {level.scenarioIds.map((id) => {
                   const sc = scenarioById[id]
